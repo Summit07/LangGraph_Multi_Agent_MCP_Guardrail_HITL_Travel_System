@@ -1,4 +1,5 @@
 import logging
+import os
 import sys
 from pathlib import Path
 import asyncio
@@ -66,7 +67,7 @@ openapi_tags = [
 
 # Initialize FastAPI application
 app = FastAPI(
-    title="Travel Agent AI API",
+    title="TripMate AI API",
     description=(
         "## LangGraph Multi-Agent Travel Planner\n\n"
         "A production-ready Multi-Agent Travel Planner featuring:\n"
@@ -147,10 +148,14 @@ if __name__ == "__main__":
     # If launched from inside the backend directory, use 'main:app', otherwise 'backend.main:app'
     app_module = "main:app" if current_cwd == BACKEND_DIR else "backend.main:app"
 
-    logger.info("Starting Travel Agent AI server on http://127.0.0.1:8000 (docs: http://127.0.0.1:8000/docs)")
+    host = os.getenv("HOST", "127.0.0.1")
+    port = int(os.getenv("PORT", "8000"))
+    reload_flag = os.getenv("RELOAD", "true").lower() in ("true", "1", "yes")
+
+    logger.info("Starting TripMate AI server on http://%s:%d (docs: http://%s:%d/docs)", host, port, host, port)
     uvicorn.run(
         app_module,
-        host="127.0.0.1",
-        port=8000,
-        reload=True,
+        host=host,
+        port=port,
+        reload=reload_flag,
     )

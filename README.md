@@ -22,8 +22,8 @@ A production-ready, full-stack multi-agent travel planning system built with **L
 - [Repository Structure](#repository-structure)
 - [Prerequisites](#prerequisites)
 - [Quick Start](#quick-start)
-  - [1. Backend Setup](#1-backend-setup)
-  - [2. Frontend Setup](#2-frontend-setup)
+  - [Option A: Docker Compose (Recommended)](#option-a-docker-compose-recommended--one-command-setup)
+  - [Option B: Local Manual Setup](#option-b-local-manual-setup)
 - [Environment Variables](#environment-variables)
 - [API Reference](#api-reference)
   - [Travel Planner Endpoints](#travel-planner-endpoints)
@@ -133,8 +133,13 @@ Built with **FastAPI 0.136**, **LangGraph 1.2**, and **Python 3.10+**:
 ```text
 LangGraph_Multi_Agent_MCP_Guardrail_HITL_Travel_System/
 ├── README.md                          # Main project documentation
+├── docker-compose.yml                 # Multi-container orchestration (PostgreSQL, Backend, Frontend)
+├── .env.example                       # Root environment template for Docker Compose
+├── .dockerignore                      # Global Docker ignore rules
 ├── .gitignore                         # Git exclusion rules
 ├── backend/                           # FastAPI backend service
+│   ├── Dockerfile                     # Backend container image definition (Python 3.12 + uv/uvx)
+│   ├── .dockerignore                  # Backend Docker ignore rules
 │   ├── main.py                        # FastAPI application entry point, CORS & routing
 │   ├── config.py                      # Centralized configuration, paths & SSL certs
 │   ├── requirements.txt               # Backend Python dependencies
@@ -151,8 +156,10 @@ LangGraph_Multi_Agent_MCP_Guardrail_HITL_Travel_System/
 │       ├── graph.py                   # LangGraph StateGraph, nodes, edges & checkpointer
 │       └── mcp_service.py             # MultiServerMCPClient & MCP tool bindings
 └── frontend/                          # Next.js 16 web application
+    ├── Dockerfile                     # Multi-stage standalone production container image
+    ├── .dockerignore                  # Frontend Docker ignore rules
     ├── package.json                   # Frontend npm packages & build scripts
-    ├── next.config.mjs                # Next.js configuration
+    ├── next.config.mjs                # Next.js configuration (standalone output & rewrites)
     ├── tailwind.config.ts             # Tailwind CSS design system & custom aurora gradients
     ├── tsconfig.json                  # TypeScript compiler options
     ├── postcss.config.mjs             # PostCSS plugins
@@ -183,9 +190,10 @@ LangGraph_Multi_Agent_MCP_Guardrail_HITL_Travel_System/
 
 ## Prerequisites
 
-- **Python**: Version `3.10` or higher (`3.11` / `3.12` fully supported).
+- **Docker & Docker Compose** (Recommended): Docker Engine 20+ and Docker Compose v2+ (e.g. Docker Desktop on macOS/Windows, or Docker Engine on Linux).
+- **Python**: Version `3.10` or higher (`3.11` / `3.12` fully supported for local development).
 - **Node.js**: Version `18.18+` or `20.0+` (or [Bun](https://bun.sh/) `1.0+`).
-- **uv / uvx**: Fast Python package runner required for running the `aviationstack-mcp` stdio tool. Install via [astral.sh/uv](https://astral.sh/uv):
+- **uv / uvx**: Fast Python package runner required for running the `aviationstack-mcp` stdio tool. (Pre-installed inside Docker, or install locally via [astral.sh/uv](https://astral.sh/uv)):
   ```bash
   curl -LsSf https://astral.sh/uv/install.sh | sh
   # or on Windows:
@@ -202,11 +210,61 @@ LangGraph_Multi_Agent_MCP_Guardrail_HITL_Travel_System/
 
 ## Quick Start
 
-### 1. Backend Setup
+### Option A: Docker Compose (Recommended — One Command Setup)
+
+The fastest and most reliable way to spin up the entire system including **PostgreSQL**, **FastAPI Backend**, and **Next.js 16 Frontend**:
+
+```bash
+# 1. Clone repository and enter project root
+git clone https://github.com/your-username/LangGraph_Multi_Agent_MCP_Guardrail_HITL_Travel_System.git
+cd LangGraph_Multi_Agent_MCP_Guardrail_HITL_Travel_System
+
+# 2. Copy the environment template and set your API keys
+cp .env.example .env
+# Edit .env and supply your GROQ_API_KEY (and optional Tavily / Weather / Aviation keys)
+
+# 3. Build and launch all containers
+docker compose up --build
+```
+
+To run in detached mode in the background:
+```bash
+docker compose up -d --build
+```
+
+Services will be immediately accessible at:
+- **Next.js 16 Frontend UI**: [http://localhost:3000](http://localhost:3000)
+- **FastAPI Backend**: [http://localhost:8000](http://localhost:8000)
+- **Interactive Swagger Docs**: [http://localhost:8000/docs](http://localhost:8000/docs)
+- **ReDoc Documentation**: [http://localhost:8000/redoc](http://localhost:8000/redoc)
+- **PostgreSQL Database**: `localhost:5432` (database: `tripmate`, user: `postgres`, password: `postgres`)
+
+Useful Docker Compose commands:
+```bash
+# View aggregated service logs
+docker compose logs -f
+
+# View backend logs only
+docker compose logs -f backend
+
+# Stop all containers
+docker compose down
+
+# Stop containers and remove persistent database volumes
+docker compose down -v
+```
+
+---
+
+### Option B: Local Manual Setup
+
+If you prefer running services directly on your host machine without Docker:
+
+#### 1. Backend Setup
 
 Open a terminal and navigate to the project directory:
 
-#### Linux / macOS:
+##### Linux / macOS:
 ```bash
 # 1. Create and activate a virtual environment
 python3 -m venv .venv
@@ -225,7 +283,7 @@ python backend/main.py
 # uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-#### Windows (PowerShell):
+##### Windows (PowerShell):
 ```powershell
 # 1. Create and activate a virtual environment
 python -m venv .venv
@@ -242,16 +300,11 @@ Copy-Item backend\.env.example backend\.env
 python backend\main.py
 ```
 
-The FastAPI backend will start at:
-- **API Root**: [http://127.0.0.1:8000](http://127.0.0.1:8000)
-- **Interactive Swagger Docs**: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
-- **ReDoc Documentation**: [http://127.0.0.1:8000/redoc](http://127.0.0.1:8000/redoc)
+The FastAPI backend will start at [http://127.0.0.1:8000](http://127.0.0.1:8000).
 
----
+#### 2. Frontend Setup
 
-### 2. Frontend Setup
-
-In a new terminal window:
+In a second terminal window:
 
 ```bash
 # Navigate to the frontend directory
