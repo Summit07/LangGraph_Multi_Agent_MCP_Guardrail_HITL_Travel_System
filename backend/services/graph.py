@@ -18,8 +18,16 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
+from langchain_core.tracers.context import collect_runs
+from langsmith import traceable
 
-from backend.config import GROQ_API_KEY, get_formatted_database_url
+from backend.config import (
+    GROQ_API_KEY,
+    LANGSMITH_API_KEY,
+    LANGSMITH_TRACING,
+    get_formatted_database_url,
+    get_langsmith_run_url,
+)
 from backend.services.mcp_service import (
     aviation_mcp_call,
     extract_destination,
@@ -28,7 +36,7 @@ from backend.services.mcp_service import (
     weather_mcp_search,
 )
 
-logger = logging.getLogger("travel_agent.graph")
+logger = logging.getLogger("Travel_Agent.graph")
 
 # =========================
 # LLM helper
@@ -89,13 +97,16 @@ AGENT_ORDER = [
 ]
 
 
-def _llm_text(system_prompt: str, user_prompt: str) -> str:
+@traceable(name="LLM Text Generation", run_type="llm")
+def _llm_text(system_prompt: str, user_prompt: str, run_name: str | None = None) -> str:
     llm = _get_llm()
+    config = {"run_name": run_name} if run_name else None
     response = llm.invoke(
         [
             SystemMessage(content=system_prompt),
             HumanMessage(content=user_prompt),
-        ]
+        ],
+        config=config,
     )
     return str(response.content)
 
@@ -125,6 +136,7 @@ def _empty_constraints() -> dict[str, Any]:
 # =========================
 # Supervisor Agent + Input Guardrail
 # =========================
+@traceable(name="Supervisor Agent (Guardrails & Dynamic Routing)", run_type="chain", tags=["supervisor", "guardrail"])
 def supervisor_agent(state: TravelState):
     query = state["user_query"]
     llm_calls = state.get("llm_calls", 0)
@@ -153,6 +165,7 @@ User request:
             "You are the input guardrail for a travel-planning application. "
             "Return strict JSON only.",
             guardrail_prompt,
+            run_name="Input Guardrail Validation",
         )
         guardrail_result = _json_from_llm(guardrail_raw)
         allowed = bool(guardrail_result.get("allowed", True))
@@ -165,7 +178,7 @@ User request:
 
     if not allowed:
         reason = guardrail_reason or (
-            "Travel Agent AI can only help with travel-planning requests. "
+            "Travel_Agent AI can only help with travel-planning requests. "
             "Please ask about a destination, flight, hotel, weather, budget, "
             "or itinerary."
         )
@@ -213,6 +226,7 @@ User request:
         supervisor_raw = _llm_text(
             "You route work to travel specialist agents. Return strict JSON only.",
             supervisor_prompt,
+            run_name="Supervisor Dynamic Routing Classifier",
         )
         parsed = _json_from_llm(supervisor_raw)
         requested_agents = parsed.get("selected_agents", [])
@@ -252,6 +266,7 @@ User request:
     }
 
 
+@traceable(name="Guardrail Blocked Node", run_type="chain", tags=["guardrail-blocked"])
 def guardrail_blocked_agent(state: TravelState):
     reason = state.get("final_response") or state.get("guardrail_reason") or (
         "This request was blocked by the travel input guardrail."
@@ -290,6 +305,7 @@ Return concise travel guidance.
 """
 
 
+@traceable(name="Flight Specialist Agent", run_type="chain", tags=["flight-agent", "specialist"])
 def flight_agent(state: TravelState):
     query = state["user_query"]
     llm = _get_llm()
@@ -308,7 +324,8 @@ def flight_agent(state: TravelState):
             [
                 SystemMessage(content="You are an expert travel flight planner."),
                 HumanMessage(content=prompt),
-            ]
+            ],
+            config={"run_name": "Flight Specialist Reasoning"},
         )
         flight_data = response.content
     except Exception as exc:
@@ -321,6 +338,7 @@ def flight_agent(state: TravelState):
     }
 
 
+@traceable(name="Hotel Specialist Agent", run_type="chain", tags=["hotel-agent", "specialist"])
 def hotel_agent(state: TravelState):
     query = f"Best hotels for {state['user_query']}"
 
@@ -342,6 +360,7 @@ def hotel_agent(state: TravelState):
     }
 
 
+@traceable(name="Weather Specialist Agent", run_type="chain", tags=["weather-agent", "specialist"])
 def weather_agent(state: TravelState):
     city = extract_destination(state["user_query"])
 
@@ -371,6 +390,7 @@ Forecast:
     }
 
 
+@traceable(name="Budget Analyst Agent", run_type="chain", tags=["budget-agent", "specialist"])
 def budget_agent(state: TravelState):
     prompt = f"""
 Analyze whether this trip is realistic for the user's budget.
@@ -403,7 +423,8 @@ If exact live prices are unavailable, clearly label estimates as approximate.
         [
             SystemMessage(content="You are a practical travel budget analyst."),
             HumanMessage(content=prompt),
-        ]
+        ],
+        config={"run_name": "Budget Feasibility Analysis"},
     )
 
     return {
@@ -413,6 +434,7 @@ If exact live prices are unavailable, clearly label estimates as approximate.
     }
 
 
+@traceable(name="Itinerary Specialist Agent", run_type="chain", tags=["itinerary-agent", "specialist"])
 def itinerary_agent(state: TravelState):
     prompt = f"""
 Create a complete travel itinerary.
@@ -443,7 +465,8 @@ Create a clear draft that is ready for human review.
         [
             SystemMessage(content="You are an expert travel planner."),
             HumanMessage(content=prompt),
-        ]
+        ],
+        config={"run_name": "Draft Itinerary Generation"},
     )
 
     approval_request = (
@@ -459,6 +482,7 @@ Create a clear draft that is ready for human review.
     }
 
 
+@traceable(name="Human-in-the-Loop Interrupt", run_type="chain", tags=["hitl-approval"])
 def human_approval_agent(state: TravelState):
     review = interrupt(
         {
@@ -484,6 +508,7 @@ def human_approval_agent(state: TravelState):
     }
 
 
+@traceable(name="Final Synthesis Agent", run_type="chain", tags=["final-agent", "polish"])
 def final_agent(state: TravelState):
     if state.get("approved", False):
         review_instruction = (
@@ -545,8 +570,15 @@ Important:
                 content="You are a professional AI travel booking assistant."
             ),
             HumanMessage(content=final_prompt),
-        ]
+        ],
+        config={"run_name": "Final Travel Plan Synthesis"},
     )
+
+    return {
+        "final_response": response.content,
+        "messages": [response],
+        "llm_calls": state.get("llm_calls", 0) + 1,
+    }
 
     return {
         "final_response": response.content,
@@ -683,6 +715,8 @@ def _interrupt_payload(result: dict[str, Any]) -> dict[str, Any] | None:
 def _serialize_result(
     result: dict[str, Any],
     thread_id: str,
+    trace_id: str | None = None,
+    trace_url: str | None = None,
 ) -> dict[str, Any]:
     messages = result.get("messages", [])
     last_message = messages[-1].content if messages else ""
@@ -721,6 +755,8 @@ def _serialize_result(
         "approved": result.get("approved"),
         "human_feedback": result.get("human_feedback", ""),
         "llm_calls": result.get("llm_calls", 0),
+        "trace_id": trace_id,
+        "trace_url": trace_url,
     }
 
 
@@ -729,32 +765,55 @@ def run_travel_agent(user_input: str, thread_id: str | None = None) -> dict[str,
     if not thread_id:
         thread_id = f"user_{uuid.uuid4().hex}"
 
-    config = {"configurable": {"thread_id": thread_id}}
-
-    result = travel_graph.invoke(
-        {
-            "messages": [HumanMessage(content=user_input)],
+    config = {
+        "configurable": {"thread_id": thread_id},
+        "run_name": "Travel Agent Planning Workflow",
+        "tags": ["travel-agent", "travel-planner", "multi-agent"],
+        "metadata": {
+            "thread_id": thread_id,
             "user_query": user_input,
-            "guardrail_allowed": True,
-            "guardrail_reason": "",
-            "selected_agents": [],
-            "trip_constraints": _empty_constraints(),
-            "supervisor_reasoning": "",
-            "flight_results": "",
-            "hotel_results": "",
-            "weather_results": "",
-            "budget_results": "",
-            "itinerary": "",
-            "approval_request": "",
-            "approved": False,
-            "human_feedback": "",
-            "final_response": "",
-            "llm_calls": 0,
+            "session_type": "initial_planning",
         },
-        config=config,
-    )
+    }
 
-    return _serialize_result(result, thread_id)
+    initial_state = {
+        "messages": [HumanMessage(content=user_input)],
+        "user_query": user_input,
+        "guardrail_allowed": True,
+        "guardrail_reason": "",
+        "selected_agents": [],
+        "trip_constraints": _empty_constraints(),
+        "supervisor_reasoning": "",
+        "flight_results": "",
+        "hotel_results": "",
+        "weather_results": "",
+        "budget_results": "",
+        "itinerary": "",
+        "approval_request": "",
+        "approved": False,
+        "human_feedback": "",
+        "final_response": "",
+        "llm_calls": 0,
+    }
+
+    trace_id = None
+    trace_url = None
+
+    if LANGSMITH_TRACING and LANGSMITH_API_KEY:
+        try:
+            with collect_runs() as cb:
+                result = travel_graph.invoke(initial_state, config=config)
+                if cb.traced_runs:
+                    run = cb.traced_runs[0]
+                    trace_id = str(run.id)
+                    trace_url = get_langsmith_run_url(trace_id)
+        except Exception as trace_exc:
+            logger.warning("LangSmith trace capture warning: %s", trace_exc)
+            result = travel_graph.invoke(initial_state, config=config)
+    else:
+        result = travel_graph.invoke(initial_state, config=config)
+
+    return _serialize_result(result, thread_id, trace_id=trace_id, trace_url=trace_url)
 
 
 def resume_travel_agent(
@@ -766,18 +825,43 @@ def resume_travel_agent(
     if not thread_id:
         raise ValueError("thread_id is required to resume a travel plan.")
 
-    config = {"configurable": {"thread_id": thread_id}}
-    result = travel_graph.invoke(
-        Command(
-            resume={
-                "approved": approved,
-                "feedback": feedback.strip(),
-            }
-        ),
-        config=config,
+    config = {
+        "configurable": {"thread_id": thread_id},
+        "run_name": "Travel Agent Human Approval Resume",
+        "tags": ["travel-agent", "hitl-resume", "approved" if approved else "revision"],
+        "metadata": {
+            "thread_id": thread_id,
+            "approved": approved,
+            "feedback": feedback,
+            "session_type": "human_approval_resume",
+        },
+    }
+
+    resume_command = Command(
+        resume={
+            "approved": approved,
+            "feedback": feedback.strip(),
+        }
     )
 
-    return _serialize_result(result, thread_id)
+    trace_id = None
+    trace_url = None
+
+    if LANGSMITH_TRACING and LANGSMITH_API_KEY:
+        try:
+            with collect_runs() as cb:
+                result = travel_graph.invoke(resume_command, config=config)
+                if cb.traced_runs:
+                    run = cb.traced_runs[0]
+                    trace_id = str(run.id)
+                    trace_url = get_langsmith_run_url(trace_id)
+        except Exception as trace_exc:
+            logger.warning("LangSmith trace capture warning: %s", trace_exc)
+            result = travel_graph.invoke(resume_command, config=config)
+    else:
+        result = travel_graph.invoke(resume_command, config=config)
+
+    return _serialize_result(result, thread_id, trace_id=trace_id, trace_url=trace_url)
 
 
 def get_thread_state(thread_id: str) -> dict[str, Any]:

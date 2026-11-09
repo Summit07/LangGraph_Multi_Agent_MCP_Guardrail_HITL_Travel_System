@@ -1,5 +1,5 @@
 # ==============================================================================
-# TripMate AI - Backend Dockerfile (FastAPI + LangGraph + MCP)
+# Travel_Agent AI - Backend Dockerfile (FastAPI + LangGraph + MCP)
 # ==============================================================================
 FROM python:3.12-slim
 

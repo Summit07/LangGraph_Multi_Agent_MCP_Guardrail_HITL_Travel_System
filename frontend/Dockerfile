@@ -1,5 +1,5 @@
 # ==============================================================================
-# TripMate AI - Frontend Dockerfile (Next.js 16 + React 19 Standalone)
+# Travel_Agent AI - Frontend Dockerfile (Next.js 16 + React 19 Standalone)
 # ==============================================================================
 
 # --- Stage 1: Base image ---

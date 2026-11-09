@@ -6,6 +6,7 @@ from typing import Any
 
 from langchain_groq import ChatGroq
 from langchain_mcp_adapters.client import MultiServerMCPClient
+from langsmith import traceable
 
 from backend.config import (
     AVIATION_STACK_API_KEY,
@@ -100,30 +101,35 @@ async def get_server_tool(server_name: str, tool_name: str):
     return tool
 
 
+@traceable(name="Tavily Accommodation Search (MCP)", run_type="tool", tags=["mcp", "tavily", "hotels"])
 async def tavily_mcp_search(query: str) -> Any:
     """Search Tavily for accommodations and travel information."""
     tool = await get_server_tool("tavily", "tavily_search")
     return await tool.ainvoke({"query": query})
 
 
+@traceable(name="AviationStack Query (MCP)", run_type="tool", tags=["mcp", "aviationstack", "flights"])
 async def aviation_mcp_call(tool_name: str, tool_args: dict[str, Any] | None = None) -> Any:
     """Call an AviationStack tool."""
     tool = await get_server_tool("aviationstack", tool_name)
     return await tool.ainvoke(tool_args or {})
 
 
+@traceable(name="OpenWeather Current Weather (MCP)", run_type="tool", tags=["mcp", "weather", "openweather"])
 async def weather_mcp_search(city: str) -> Any:
     """Query current weather for a city using OpenWeather MCP."""
     tool = await get_server_tool("weather", "get_current_weather")
     return await tool.ainvoke({"city": city})
 
 
+@traceable(name="OpenWeather 5-Day Forecast (MCP)", run_type="tool", tags=["mcp", "weather", "forecast"])
 async def forecast_mcp_search(city: str) -> Any:
     """Query 5-day weather forecast for a city using OpenWeather MCP."""
     tool = await get_server_tool("weather", "get_forecast")
     return await tool.ainvoke({"city": city})
 
 
+@traceable(name="Extract Destination (LLM)", run_type="llm", tags=["llm", "nlp", "destination"])
 def extract_destination(query: str, llm_instance: ChatGroq | None = None) -> str:
     """Extract destination city/country from user travel query."""
     llm = llm_instance or get_llm()

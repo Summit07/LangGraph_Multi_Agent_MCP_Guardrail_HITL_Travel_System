@@ -8,6 +8,8 @@ import {
   CalendarDays,
   Bot,
   Hash,
+  Activity,
+  ExternalLink,
 } from "lucide-react";
 import { TravelResponse } from "@/lib/types";
 
@@ -81,8 +83,22 @@ export function SupervisorTrace({ data }: SupervisorTraceProps) {
             </div>
           </div>
 
-          {/* Guardrail pill */}
-          <div>
+          {/* Right badges: LangSmith Trace & Guardrail pill */}
+          <div className="flex items-center flex-wrap gap-2">
+            {data.trace_url && (
+              <a
+                href={data.trace_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-medium bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/60 dark:text-indigo-300 dark:border-indigo-800 transition-colors shadow-sm"
+                title="Inspect execution trace in LangSmith"
+              >
+                <Activity className="w-3.5 h-3.5 text-indigo-500 animate-pulse" />
+                <span>LangSmith Trace</span>
+                <ExternalLink className="w-3 h-3 opacity-60" />
+              </a>
+            )}
+
             {guardrailAllowed ? (
               <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />

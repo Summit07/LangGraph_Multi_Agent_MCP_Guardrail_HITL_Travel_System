@@ -67,7 +67,7 @@ openapi_tags = [
 
 # Initialize FastAPI application
 app = FastAPI(
-    title="TripMate AI API",
+    title="Travel_Agent AI API",
     description=(
         "## LangGraph Multi-Agent Travel Planner\n\n"
         "A production-ready Multi-Agent Travel Planner featuring:\n"
@@ -152,7 +152,7 @@ if __name__ == "__main__":
     port = int(os.getenv("PORT", "8000"))
     reload_flag = os.getenv("RELOAD", "true").lower() in ("true", "1", "yes")
 
-    logger.info("Starting TripMate AI server on http://%s:%d (docs: http://%s:%d/docs)", host, port, host, port)
+    logger.info("Starting Travel_Agent AI server on http://%s:%d (docs: http://%s:%d/docs)", host, port, host, port)
     uvicorn.run(
         app_module,
         host=host,

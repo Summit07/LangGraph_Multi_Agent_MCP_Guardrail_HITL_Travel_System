@@ -5,6 +5,9 @@ from backend.config import (
     AVIATION_STACK_API_KEY,
     DATABASE_URL,
     GROQ_API_KEY,
+    LANGSMITH_API_KEY,
+    LANGSMITH_PROJECT,
+    LANGSMITH_TRACING,
     OPENWEATHER_API_KEY,
     TAVILY_API_KEY,
 )
@@ -26,7 +29,7 @@ async def health_check():
     return HealthResponse(
         status="ok",
         timestamp=datetime.now(timezone.utc).isoformat(),
-        message="Travel Agent AI API is running",
+        message="Travel_Agent AI API is running",
         features=[
             "supervisor_agent",
             "input_guardrail",
@@ -37,6 +40,7 @@ async def health_check():
             "itinerary_agent",
             "human_in_the_loop",
             "mcp_tools",
+            "langsmith_observability",
             "fastapi_swagger",
         ],
         environment={
@@ -45,6 +49,9 @@ async def health_check():
             "tavily_configured": bool(TAVILY_API_KEY),
             "aviationstack_configured": bool(AVIATION_STACK_API_KEY),
             "openweather_configured": bool(OPENWEATHER_API_KEY),
+            "langsmith_configured": bool(LANGSMITH_API_KEY),
+            "langsmith_tracing": LANGSMITH_TRACING,
+            "langsmith_project": LANGSMITH_PROJECT,
         },
     )
 
@@ -58,13 +65,13 @@ async def health_check():
 )
 async def system_info():
     return SystemInfoResponse(
-        app_name="Travel Agent AI",
+        app_name="Travel_Agent AI",
         version="2.0.0",
         description=(
             "LangGraph Multi-Agent Travel Planner with Supervisor, "
-            "Input Guardrails, Human-in-the-Loop, and Model Context Protocol (MCP) Integration."
+            "Input Guardrails, Human-in-the-Loop, Model Context Protocol (MCP), and LangSmith Observability."
         ),
-        architecture="LangGraph Multi-Agent StateGraph with Supervisor Routing & HITL Interrupts",
+        architecture="LangGraph Multi-Agent StateGraph with Supervisor Routing, HITL Interrupts & LangSmith Tracing",
         available_agents=[
             "supervisor",
             "guardrail_blocked",
@@ -77,4 +84,5 @@ async def system_info():
             "final_agent",
         ],
         mcp_servers=["tavily", "aviationstack", "weather"],
+        observability="LangSmith End-to-End LLM Tracing, Latency Monitoring & Token Tracking",
     )

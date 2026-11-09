@@ -94,6 +94,8 @@ class TravelResponse(BaseModel):
         description="Human feedback provided during review",
     )
     llm_calls: int = Field(default=0, description="Total LLM invocations during this execution")
+    trace_id: str | None = Field(default=None, description="LangSmith Run/Trace ID for observability")
+    trace_url: str | None = Field(default=None, description="Direct URL to inspect the full execution trace in LangSmith")
 
 
 class TravelThreadStateResponse(BaseModel):

@@ -29,7 +29,7 @@ class HealthResponse(BaseModel):
         ],
         description="Enabled system capabilities",
     )
-    environment: dict[str, bool] = Field(
+    environment: dict[str, Any] = Field(
         default_factory=dict,
         description="Status of configured environment keys and connections",
     )
@@ -68,4 +68,8 @@ class SystemInfoResponse(BaseModel):
     mcp_servers: list[str] = Field(
         default_factory=lambda: ["tavily", "aviationstack", "weather"],
         description="Registered MCP server endpoints",
+    )
+    observability: str = Field(
+        default="LangSmith End-to-End LLM Tracing & Observability",
+        description="Active observability framework",
     )

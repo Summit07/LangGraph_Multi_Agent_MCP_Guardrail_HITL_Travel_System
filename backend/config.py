@@ -35,6 +35,39 @@ AVIATION_STACK_API_KEY = (
 )
 OPENWEATHER_API_KEY = os.getenv("OPENWEATHER_API_KEY")
 
+# LangSmith Observability & Tracing configuration
+LANGSMITH_API_KEY = (
+    os.getenv("LANGSMITH_API_KEY")
+    or os.getenv("LANGCHAIN_API_KEY")
+)
+LANGSMITH_PROJECT = (
+    os.getenv("LANGSMITH_PROJECT")
+    or os.getenv("LANGCHAIN_PROJECT")
+    or "Travel_Agent-travel-system"
+)
+LANGSMITH_ENDPOINT = (
+    os.getenv("LANGSMITH_ENDPOINT")
+    or os.getenv("LANGCHAIN_ENDPOINT")
+    or "https://api.smith.langchain.com"
+)
+_tracing_env = os.getenv("LANGSMITH_TRACING") or os.getenv("LANGCHAIN_TRACING_V2")
+LANGSMITH_TRACING = (
+    _tracing_env.lower() in ("true", "1", "yes")
+    if _tracing_env is not None
+    else bool(LANGSMITH_API_KEY)
+)
+
+# Export to process environment so LangChain/LangGraph internal tracers automatically activate
+if LANGSMITH_TRACING and LANGSMITH_API_KEY:
+    os.environ["LANGCHAIN_TRACING_V2"] = "true"
+    os.environ["LANGSMITH_TRACING"] = "true"
+    os.environ["LANGCHAIN_API_KEY"] = LANGSMITH_API_KEY
+    os.environ["LANGSMITH_API_KEY"] = LANGSMITH_API_KEY
+    os.environ["LANGCHAIN_PROJECT"] = LANGSMITH_PROJECT
+    os.environ["LANGSMITH_PROJECT"] = LANGSMITH_PROJECT
+    os.environ["LANGCHAIN_ENDPOINT"] = LANGSMITH_ENDPOINT
+    os.environ["LANGSMITH_ENDPOINT"] = LANGSMITH_ENDPOINT
+
 # Resource paths
 STATIC_DIR = PROJECT_ROOT / "static" if (PROJECT_ROOT / "static").is_dir() else BACKEND_DIR / "static"
 TEMPLATES_DIR = PROJECT_ROOT / "templates" if (PROJECT_ROOT / "templates").is_dir() else BACKEND_DIR / "templates"
@@ -56,3 +89,10 @@ def get_formatted_database_url() -> str | None:
         db_url = f"{db_url}{separator}sslmode=require"
 
     return db_url
+
+
+def get_langsmith_run_url(run_id: str | None) -> str | None:
+    """Generate a direct link to the LangSmith trace view for a run."""
+    if not run_id or not LANGSMITH_API_KEY:
+        return None
+    return f"https://smith.langchain.com/o/default/projects/p/{LANGSMITH_PROJECT}?runId={run_id}"

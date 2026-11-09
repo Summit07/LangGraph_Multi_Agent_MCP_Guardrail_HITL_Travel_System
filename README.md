@@ -1,14 +1,15 @@
-# Travel Agent AI — Multi-Agent Travel Planning System
+# Travel_Agent AI — Multi-Agent Travel Planning System
 
 [![Next.js](https://img.shields.io/badge/Next.js-16.4.5-black?logo=next.js)](https://nextjs.org/)
 [![React](https://img.shields.io/badge/React-19.0-blue?logo=react)](https://react.dev/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.136-009688?logo=fastapi)](https://fastapi.tiangolo.com/)
 [![LangGraph](https://img.shields.io/badge/LangGraph-1.2.2-FF6F00?logo=langchain)](https://github.com/langchain-ai/langgraph)
+[![LangSmith](https://img.shields.io/badge/LangSmith-Observability-orange?logo=langchain)](https://smith.langchain.com/)
 [![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python)](https://python.org/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-3.4-38B2AC?logo=tailwind-css)](https://tailwindcss.com/)
 [![MCP](https://img.shields.io/badge/Model_Context_Protocol-1.28-7C3AED)](https://modelcontextprotocol.io/)
 
-A production-ready, full-stack multi-agent travel planning system built with **LangGraph**, **FastAPI**, and **Next.js 16**. It leverages **Model Context Protocol (MCP)** domain adapters, an intelligent **Supervisor Agent with Input Guardrails**, and interactive **Human-in-the-Loop (HITL)** approval workflows to generate personalized, budget-conscious travel itineraries.
+A production-ready, full-stack multi-agent travel planning system built with **LangGraph**, **FastAPI**, and **Next.js 16**. It leverages **Model Context Protocol (MCP)** domain adapters, an intelligent **Supervisor Agent with Input Guardrails**, interactive **Human-in-the-Loop (HITL)** approval workflows, and **LangSmith Observability** for real-time end-to-end tracing of all LLM calls and tool executions.
 
 ---
 
@@ -16,6 +17,7 @@ A production-ready, full-stack multi-agent travel planning system built with **L
 
 - [Overview](#overview)
 - [System Architecture](#system-architecture)
+- [LangSmith Observability & LLM Tracing](#langsmith-observability--llm-tracing)
 - [Key Features](#key-features)
   - [Frontend Highlights](#frontend-highlights)
   - [Backend & Agentic Core](#backend--agentic-core)
@@ -37,7 +39,7 @@ A production-ready, full-stack multi-agent travel planning system built with **L
 
 ## Overview
 
-Travel Agent AI coordinates a network of specialized AI agents to handle every phase of trip planning. Instead of relying on a single monolithic prompt, tasks are dynamically delegated to domain experts:
+Travel_Agent AI coordinates a network of specialized AI agents to handle every phase of trip planning. Instead of relying on a single monolithic prompt, tasks are dynamically delegated to domain experts:
 
 1. **Input Guardrail**: Evaluates user prompts to block off-topic or malicious input before invoking downstream tools.
 2. **Supervisor Agent**: Extracts structured trip parameters (destination, origin, duration, budget, travel style, preferences) and routes execution only to the necessary agents.
@@ -49,6 +51,7 @@ Travel Agent AI coordinates a network of specialized AI agents to handle every p
    - **Itinerary Agent**: Compiles findings into an integrated, day-by-day travel plan draft.
 4. **Human-in-the-Loop (HITL)**: Pauses execution via LangGraph interrupts, giving users full control to approve the draft or submit revisions before finalization.
 5. **Final Polishing Agent**: Incorporates human feedback or polish instructions to create a publication-ready travel plan.
+6. **LangSmith Observability**: Transparently streams execution runs, token usage, latency, and step-by-step reasoning trees directly to LangSmith with deep links provided in the UI.
 
 ---
 
@@ -82,9 +85,68 @@ flowchart TD
         MemoryCheckpointer[("In-Memory\nMemorySaver (Fallback)")]
     end
 
+    subgraph ObservabilityLayer["LangSmith Observability & Telemetry"]
+        LangSmith[("LangSmith Platform\nReal-time Traces, Tokens & Latency")]
+    end
+
     LangGraphWorkflow -. Checkpoint .- PostgresCheckpointer
     LangGraphWorkflow -. Fallback .- MemoryCheckpointer
+    LangGraphWorkflow -. "End-to-End Tracing" .-> LangSmith
+    FastAPI -. "Telemetry & Run URLs" .-> LangSmith
+    LangSmith -. "Trace URL Pill" .-> Frontend
 ```
+
+---
+
+## LangSmith Observability & LLM Tracing
+
+Travel_Agent AI includes deep, production-grade observability via [LangSmith](https://smith.langchain.com/). Every LLM call, agent decision, guardrail check, and MCP tool invocation is systematically tracked in a unified hierarchical run tree.
+
+### What Is Monitored
+
+- **Every LLM Call**:
+  - `Input Guardrail Validation`: Prompt safety and off-topic classification.
+  - `Supervisor Dynamic Routing Classifier`: Dynamic specialist agent selection and constraints extraction.
+  - `Flight Specialist Reasoning`: AviationStack interpretation and airline guidance.
+  - `Budget Feasibility Analysis`: Expense estimates and budget risk assessment.
+  - `Draft Itinerary Generation`: Comprehensive day-by-day travel plan drafting.
+  - `Final Travel Plan Synthesis`: Final itinerary generation incorporating human approval or revisions.
+  - `Extract Destination`: Natural-language destination parsing for weather queries.
+- **Model Parameters & Metrics**: Prompt tokens, completion tokens, total token usage, temperature, latency, and status codes.
+- **Tool Invocations (MCP)**:
+  - `Tavily Accommodation Search (MCP)`
+  - `AviationStack Query (MCP)`
+  - `OpenWeather Current Weather (MCP)`
+  - `OpenWeather 5-Day Forecast (MCP)`
+- **Human-in-the-Loop Traces**: Track when graph execution was interrupted, the pending decision state, and when it resumed with human feedback.
+- **Session Continuity**: Every trace is stamped with `thread_id`, session metadata, environment tags, and run names.
+
+### Unified LangSmith Run Tree Example
+
+```text
+Travel_Agent Planning Workflow (LangGraph)
+├── Supervisor Agent (Guardrails & Dynamic Routing)
+│   ├── Input Guardrail Validation (LLM - llama-3.3-70b-versatile) [42ms, 230 tokens]
+│   └── Supervisor Dynamic Routing Classifier (LLM - llama-3.3-70b-versatile) [68ms, 395 tokens]
+├── Flight Specialist Agent
+│   ├── AviationStack Query (MCP) [112ms]
+│   └── Flight Specialist Reasoning (LLM - llama-3.3-70b-versatile) [210ms, 680 tokens]
+├── Hotel Specialist Agent
+│   └── Tavily Accommodation Search (MCP) [185ms]
+├── Weather Specialist Agent
+│   ├── Extract Destination (LLM) [35ms, 120 tokens]
+│   ├── OpenWeather Current Weather (MCP) [90ms]
+│   └── OpenWeather 5-Day Forecast (MCP) [105ms]
+├── Budget Analyst Agent
+│   └── Budget Feasibility Analysis (LLM - llama-3.3-70b-versatile) [195ms, 540 tokens]
+├── Itinerary Specialist Agent
+│   └── Draft Itinerary Generation (LLM - llama-3.3-70b-versatile) [420ms, 1,450 tokens]
+└── Human-in-the-Loop Interrupt [State: Awaiting User Approval]
+```
+
+### In-App Trace Navigation
+
+The Next.js frontend automatically receives the `trace_url` generated by LangSmith for each run. Inside the **Supervisor Execution Trace** card, a live **LangSmith Trace** badge allows developers and operators to jump straight to the exact execution trace in the LangSmith dashboard with a single click.
 
 ---
 
@@ -237,7 +299,7 @@ Services will be immediately accessible at:
 - **FastAPI Backend**: [http://localhost:8000](http://localhost:8000)
 - **Interactive Swagger Docs**: [http://localhost:8000/docs](http://localhost:8000/docs)
 - **ReDoc Documentation**: [http://localhost:8000/redoc](http://localhost:8000/redoc)
-- **PostgreSQL Database**: `localhost:5432` (database: `tripmate`, user: `postgres`, password: `postgres`)
+- **PostgreSQL Database**: `localhost:5432` (database: `Travel_Agent`, user: `postgres`, password: `postgres`)
 
 Useful Docker Compose commands:
 ```bash
@@ -337,6 +399,10 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 | `TAVILY_API_KEY` | Recommended | `None` | Tavily API Key for live hotel search and neighborhood intelligence via Tavily MCP. |
 | `AVIATION_STACK_API_KEY` | Recommended | `None` | AviationStack API Key for flight, airline, and airport data via AviationStack MCP. |
 | `OPENWEATHER_API_KEY` | Recommended | `None` | OpenWeather API Key for live weather conditions and 5-day forecasts. |
+| `LANGSMITH_TRACING` | Recommended | `false` | Enable/disable LangSmith observability tracing across all LLM nodes and MCP tools. |
+| `LANGSMITH_API_KEY` | Recommended | `None` | LangSmith API key for exporting traces and telemetry to LangChain / LangSmith. |
+| `LANGSMITH_PROJECT` | No | `Travel_Agent-travel-system` | Target project or workspace name under which runs are grouped in LangSmith. |
+| `LANGSMITH_ENDPOINT` | No | `https://api.smith.langchain.com` | LangSmith API ingest endpoint. |
 
 ### Frontend (`frontend/.env.local`)
 
@@ -390,7 +456,9 @@ Initiates the multi-agent workflow. The supervisor validates input, coordinates 
   "guardrail_reason": "",
   "approved": null,
   "human_feedback": "",
-  "llm_calls": 6
+  "llm_calls": 6,
+  "trace_id": "0194e4a0-7b21-7290-a541-efc543210123",
+  "trace_url": "https://smith.langchain.com/o/default/projects/p/Travel_Agent-travel-system?runId=0194e4a0-7b21-7290-a541-efc543210123"
 }
 ```
 
