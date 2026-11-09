@@ -5,11 +5,12 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.136-009688?logo=fastapi)](https://fastapi.tiangolo.com/)
 [![LangGraph](https://img.shields.io/badge/LangGraph-1.2.2-FF6F00?logo=langchain)](https://github.com/langchain-ai/langgraph)
 [![LangSmith](https://img.shields.io/badge/LangSmith-Observability-orange?logo=langchain)](https://smith.langchain.com/)
+[![Ragas](https://img.shields.io/badge/Ragas-0.4.3_Evaluation-7C3AED?logo=python)](https://docs.ragas.io/)
 [![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python)](https://python.org/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-3.4-38B2AC?logo=tailwind-css)](https://tailwindcss.com/)
 [![MCP](https://img.shields.io/badge/Model_Context_Protocol-1.28-7C3AED)](https://modelcontextprotocol.io/)
 
-A production-ready, full-stack multi-agent travel planning system built with **LangGraph**, **FastAPI**, and **Next.js 16**. It leverages **Model Context Protocol (MCP)** domain adapters, an intelligent **Supervisor Agent with Input Guardrails**, interactive **Human-in-the-Loop (HITL)** approval workflows, and **LangSmith Observability** for real-time end-to-end tracing of all LLM calls and tool executions.
+A production-ready, full-stack multi-agent travel planning system built with **LangGraph**, **FastAPI**, and **Next.js 16**. It leverages **Model Context Protocol (MCP)** domain adapters, an intelligent **Supervisor Agent with Input Guardrails**, interactive **Human-in-the-Loop (HITL)** approval workflows, **LangSmith Observability** for real-time end-to-end tracing of all LLM calls, and **Ragas Quantitative Evaluation** for numeric scoring of faithfulness, constraint adherence, feasibility, and agent goal accuracy.
 
 ---
 
@@ -18,9 +19,10 @@ A production-ready, full-stack multi-agent travel planning system built with **L
 - [Overview](#overview)
 - [System Architecture](#system-architecture)
 - [LangSmith Observability & LLM Tracing](#langsmith-observability--llm-tracing)
-- [Key Features](#key-features)
-  - [Frontend Highlights](#frontend-highlights)
-  - [Backend & Agentic Core](#backend--agentic-core)
+- [Ragas Quantitative Evaluation & Metrics](#ragas-quantitative-evaluation--metrics)
+- [Key Features & Structural Flow](#key-features--structural-flow)
+  - [Frontend Architecture & UI Flow](#frontend-architecture--ui-flow)
+  - [Backend & Agentic Core Flow](#backend--agentic-core-flow)
 - [Repository Structure](#repository-structure)
 - [Prerequisites](#prerequisites)
 - [Quick Start](#quick-start)
@@ -29,9 +31,12 @@ A production-ready, full-stack multi-agent travel planning system built with **L
 - [Environment Variables](#environment-variables)
 - [API Reference](#api-reference)
   - [Travel Planner Endpoints](#travel-planner-endpoints)
+  - [Ragas Evaluation Endpoints](#ragas-evaluation-endpoints)
   - [MCP & Specialist Tool Endpoints](#mcp--specialist-tool-endpoints)
   - [Health & System Endpoints](#health--system-endpoints)
-- [How It Works (Workflow Lifecycle)](#how-it-works-workflow-lifecycle)
+- [How It Works (Workflow Lifecycles)](#how-it-works-workflow-lifecycles)
+  - [Lifecycle 1: Planning & Human-in-the-Loop Workflow](#lifecycle-1-multi-agent-travel-planning--human-in-the-loop-hitl-workflow)
+  - [Lifecycle 2: Ragas Quantitative Evaluation Flow](#lifecycle-2-quantitative-ragas-evaluation--langsmith-trace-flow)
 - [Troubleshooting & FAQs](#troubleshooting--faqs)
 - [License](#license)
 
@@ -52,6 +57,7 @@ Travel_Agent AI coordinates a network of specialized AI agents to handle every p
 4. **Human-in-the-Loop (HITL)**: Pauses execution via LangGraph interrupts, giving users full control to approve the draft or submit revisions before finalization.
 5. **Final Polishing Agent**: Incorporates human feedback or polish instructions to create a publication-ready travel plan.
 6. **LangSmith Observability**: Transparently streams execution runs, token usage, latency, and step-by-step reasoning trees directly to LangSmith with deep links provided in the UI.
+7. **Ragas Quantitative Evaluation**: Runs numeric scoring (0.0 to 1.0) assessing RAG faithfulness to specialist MCP context, user constraint satisfaction, itinerary feasibility, and multi-agent goal achievement. Ragas evaluator traces stream automatically to LangSmith.
 
 ---
 
@@ -59,41 +65,105 @@ Travel_Agent AI coordinates a network of specialized AI agents to handle every p
 
 ```mermaid
 flowchart TD
-    User["User / Browser"] <--> Frontend["Next.js 16 Web Application\n(Tailwind CSS, React 19, next-themes)"]
-    Frontend <--> FastAPI["FastAPI REST Backend\n(Port 8000)"]
+    subgraph ClientLayer["Frontend Client Layer (Next.js 16 + React 19 + Tailwind CSS)"]
+        Browser["User Browser / Traveler"]
+        Navbar["Navbar Component\n(Live Backend Ping • ThemeToggle • MCP Modal Trigger)"]
+        PlannerInput["PlannerInput Component\n(Natural Language Prompt • Starter Chips)"]
+        SupervisorTrace["SupervisorTrace Component\n(Guardrail Badge • Constraint Chips • LangSmith Pill)"]
+        HITLCard["HitlReviewCard Component\n(Approval & Revision Form • Confetti Celebration)"]
+        ItineraryViewer["ItineraryViewer Component\n(GFM Itinerary • Specialist Tabs • Ragas Score Button)"]
+        ToolsModal["ToolsModal Component\n(MCP Explorer • Ragas System Benchmark Tab)"]
 
-    subgraph LangGraphWorkflow["LangGraph Multi-Agent StateGraph"]
-        FastAPI --> Supervisor["Supervisor Agent & Input Guardrail\n(Groq LLaMA 3.3 70B)"]
-        Supervisor -- "Guardrail Blocked" --> BlockedNode["Guardrail Blocked Node\n(Safe message returned)"] --> EndNode([END])
-        Supervisor -- "Valid Travel Request" --> FlightNode["Flight Agent\n(AviationStack MCP)"]
-        FlightNode --> HotelNode["Hotel Agent\n(Tavily Search MCP)"]
-        HotelNode --> WeatherNode["Weather Agent\n(OpenWeather MCP)"]
-        WeatherNode --> BudgetNode["Budget Analyst Agent\n(Feasibility Assessment)"]
-        BudgetNode --> ItineraryNode["Itinerary Agent\n(Draft Synthesizer)"]
-        ItineraryNode --> HITLInterrupt{"HITL Interrupt\n(State Paused)"}
+        Browser --> Navbar
+        Browser --> PlannerInput
+        PlannerInput --> SupervisorTrace
+        SupervisorTrace --> HITLCard
+        HITLCard --> ItineraryViewer
+        Navbar -. Open .- ToolsModal
     end
 
-    subgraph HumanApprovalFlow["Human-in-the-Loop Review"]
-        HITLInterrupt -. "Requires Approval" .-> HITLCard["Frontend HITL Review Card\n(Approve or Revise with Feedback)"]
-        HITLCard -. "Resume Command" .-> ResumeNode["POST /api/travel/approve"]
-        ResumeNode --> FinalNode["Final Polishing Agent\n(Applies Feedback & Polishes)"]
-        FinalNode --> EndNode
+    subgraph APILayer["FastAPI 0.136 REST Layer (Port 8000)"]
+        TravelRouter["POST /api/travel\n(Workflow Initiation)"]
+        ApproveRouter["POST /api/travel/approve\n(HITL Workflow Resumption)"]
+        StateRouter["GET /api/travel/state/{thread_id}\n(Inspect Checkpoint Values)"]
+        EvalRouter["POST /api/evaluate & /benchmark\n(Ragas Quality Scoring)"]
+        ToolsRouter["POST /api/tools/*\n(Direct MCP Specialist Endpoints)"]
+        HealthRouter["GET /health & /api/info\n(System Diagnostics & Architecture)"]
+
+        PlannerInput --> TravelRouter
+        HITLCard --> ApproveRouter
+        SupervisorTrace -. Read State .- StateRouter
+        ItineraryViewer --> EvalRouter
+        ToolsModal --> ToolsRouter
+        ToolsModal --> EvalRouter
+        Navbar -. Heartbeat Ping .- HealthRouter
+    end
+
+    subgraph AgenticCore["LangGraph 1.2 Multi-Agent Core (StateGraph)"]
+        Supervisor["Supervisor Agent & Input Guardrail\n(Groq LLaMA 3.3 70B Versatile)"]
+        BlockedNode["Guardrail Blocked Node\n(Safe rejection response)"]
+        FlightNode["Flight Specialist Agent\n(Airport & Airline Intelligence)"]
+        HotelNode["Hotel Specialist Agent\n(Accommodation & Neighborhoods)"]
+        WeatherNode["Weather Specialist Agent\n(Current Conditions & 5-Day Forecast)"]
+        BudgetNode["Budget Analyst Agent\n(Expense Realism & Financial Guardrails)"]
+        ItineraryNode["Itinerary Agent\n(Day-by-Day Draft Synthesizer)"]
+        HITLInterrupt{"LangGraph Interrupt\n(State Paused for User Review)"}
+        FinalNode["Final Polishing Agent\n(Feedback Incorporation & Polishing)"]
+        EndNode([END])
+
+        TravelRouter --> Supervisor
+        Supervisor -- "Guardrail Triggered (Off-topic/Unsafe)" --> BlockedNode --> EndNode
+        Supervisor -- "Valid Travel Request" --> FlightNode
+        FlightNode --> HotelNode
+        HotelNode --> WeatherNode
+        WeatherNode --> BudgetNode
+        BudgetNode --> ItineraryNode
+        ItineraryNode --> HITLInterrupt
+        ApproveRouter --> FinalNode --> EndNode
+    end
+
+    subgraph MCPServers["Model Context Protocol (MCP) Integration Layer"]
+        AviationMCP["AviationStack MCP\n(stdio via uvx)"]
+        TavilyMCP["Tavily Search MCP\n(streamable_http)"]
+        WeatherMCP["OpenWeather MCP\n(stdio subprocess)"]
+
+        FlightNode <--> AviationMCP
+        HotelNode <--> TavilyMCP
+        WeatherNode <--> WeatherMCP
+        ToolsRouter <--> MCPServers
+    end
+
+    subgraph EvaluationSystem["Ragas 0.4.3 Quantitative Evaluation Engine"]
+        RagasEngine["Ragas Evaluator Service\n(LangchainLLMWrapper)"]
+        MetricFaith["Faithfulness\n(RAG Context Groundedness)"]
+        MetricAdhere["Constraint Adherence\n(User Budget/Duration/Style)"]
+        MetricFeas["Itinerary Feasibility\n(Geographic & Pacing Realism)"]
+        MetricGoal["Agent Goal Accuracy\n(Holistic Multi-Agent Completion)"]
+
+        EvalRouter <--> RagasEngine
+        RagasEngine --- MetricFaith
+        RagasEngine --- MetricAdhere
+        RagasEngine --- MetricFeas
+        RagasEngine --- MetricGoal
     end
 
     subgraph PersistenceLayer["State Persistence & Checkpointing"]
-        PostgresCheckpointer[("PostgreSQL\nPostgresSaver")]
-        MemoryCheckpointer[("In-Memory\nMemorySaver (Fallback)")]
+        PostgresCheckpointer[("PostgreSQL Database\nPostgresSaver")]
+        MemoryCheckpointer[("In-Memory Store\nMemorySaver (Automatic Fallback)")]
+
+        AgenticCore -. Checkpoint .- PostgresCheckpointer
+        AgenticCore -. Fallback .- MemoryCheckpointer
     end
 
     subgraph ObservabilityLayer["LangSmith Observability & Telemetry"]
-        LangSmith[("LangSmith Platform\nReal-time Traces, Tokens & Latency")]
-    end
+        LangSmith[("LangSmith Platform\n(Unified Hierarchical Run Trees, Latency & Tokens)")]
 
-    LangGraphWorkflow -. Checkpoint .- PostgresCheckpointer
-    LangGraphWorkflow -. Fallback .- MemoryCheckpointer
-    LangGraphWorkflow -. "End-to-End Tracing" .-> LangSmith
-    FastAPI -. "Telemetry & Run URLs" .-> LangSmith
-    LangSmith -. "Trace URL Pill" .-> Frontend
+        AgenticCore -. "Stream Execution Traces" .-> LangSmith
+        RagasEngine -. "Stream Evaluator Traces" .-> LangSmith
+        LangSmith -. "Trace URLs" .-> SupervisorTrace
+        LangSmith -. "Trace URLs" .-> ItineraryViewer
+        LangSmith -. "Trace URLs" .-> ToolsModal
+    end
 ```
 
 ---
@@ -150,43 +220,211 @@ The Next.js frontend automatically receives the `trace_url` generated by LangSmi
 
 ---
 
-## Key Features
+## Ragas Quantitative Evaluation & Metrics
 
-### Frontend Highlights
+Travel_Agent AI incorporates [Ragas](https://docs.ragas.io/) (Retrieval Augmented Generation Assessment) to provide quantitative, automated evaluation for the entire multi-agent travel planning pipeline.
 
-Built with **Next.js 16** (App Router & Turbopack), **React 19**, and **Tailwind CSS**:
+### The Dual-Layer Quality Paradigm: LangSmith + Ragas
 
-- **Modern Glassmorphic UI**: Ambient aurora gradient backgrounds, translucent card layers, and responsive layouts for mobile and desktop.
-- **Dark, Light & System Themes**: First-class theming via `next-themes` with instantaneous, flicker-free switching.
-- **Supervisor Execution Trace**:
-  - Live **Guardrail Status Badge** (Passed vs. Blocked).
-  - Structured constraint pills displaying extracted Destination, Origin, Duration, Budget, and Travel Style.
-  - Active specialist agent indicator chips with dynamic routing status and total LLM call counters.
-- **Human-in-the-Loop Review Card**:
-  - Highlights pending approval decisions with an animated attention state.
-  - Interactive revision textarea for requesting custom adjustments (e.g., lower hotel budget, change travel dates).
-  - Confetti burst animation upon draft approval.
-- **Interactive Itinerary Viewer**:
-  - GitHub-Flavored Markdown (GFM) renderer with formatted tables, lists, and checklists.
-  - Tabbed interface to switch between the **Integrated Itinerary** and **Specialist Findings** (flights, hotels, weather, budget).
-  - One-click copy-to-clipboard and native Print / PDF export buttons.
-- **MCP Tools Explorer Modal**:
-  - In-app utility to test individual backend MCP endpoints (Weather lookup, Natural-language Destination extraction, Hotel search, and MCP Server health checks).
-- **Session Persistence**: Thread IDs are saved in browser `localStorage` to ensure state continuity across page reloads.
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                            AI AGENT OBSERVABILITY & EVALUATION             │
+├──────────────────────────────────────┬──────────────────────────────────────┤
+│       LangSmith (Visibility)         │         Ragas (Quality Scoring)      │
+│  "What happened in the system?"      │  "How good is the generated output?" │
+├──────────────────────────────────────┼──────────────────────────────────────┤
+│ • Step-by-step agent execution trees │ • Factual grounding score (0.0 - 1.0)│
+│ • Token usage & latency per node     │ • Constraint satisfaction rate       │
+│ • Prompts & raw tool responses       │ • Day-by-day practical feasibility   │
+│ • State transitions & HITL pauses    │ • Multi-agent goal fulfillment       │
+│ • Pinpoints WHERE errors occurred    │ • Quantifies OUTPUT EXCELLENCE       │
+└──────────────────────────────────────┴──────────────────────────────────────┘
+```
 
-### Backend & Agentic Core
+> **Automatic LangSmith Trace Integration**: Because Ragas is built on LangChain, evaluators configured with `LangchainLLMWrapper` automatically forward their evaluator prompts, rationale, and score verdicts to LangSmith. Every evaluation run returns both a **numeric score (0.0 – 1.0)** and a direct **`langsmith_trace_url`** link to inspect the evaluator LLM reasoning.
 
-Built with **FastAPI 0.136**, **LangGraph 1.2**, and **Python 3.10+**:
+### Configured Ragas Metrics
 
-- **Intelligent Supervisor Routing**: Analyzes user constraints with Groq `llama-3.3-70b-versatile` and dynamically activates only necessary specialist nodes.
-- **Strict Input Guardrails**: Safeguards LLM execution against prompt injection, off-topic requests, and harmful instructions.
-- **Model Context Protocol (MCP) Multi-Server Client**: Standardized tool integration via `langchain-mcp-adapters` supporting:
-  - **Tavily MCP**: Accommodation and local search using `streamable_http`.
-  - **AviationStack MCP**: Airport listings, flight data, and airline directories using `stdio` via `uvx`.
-  - **OpenWeather MCP**: Live weather and 5-day meteorological forecast via `stdio` subprocess.
-- **Resilient Checkpointing**: Session state stored using `PostgresSaver` when a PostgreSQL database is supplied, with transparent, automatic fallback to in-memory `MemorySaver`.
-- **Async & Threading Safety**: Includes `nest_asyncio` integration and a Python 3.12+ `loop_factory` compatibility wrapper so synchronous LangGraph nodes can smoothly invoke async MCP tool clients.
-- **OpenAPI / Swagger Documentation**: Auto-generated interactive documentation available at `/docs` and `/redoc`.
+| Metric | Category | Target | Description |
+| :--- | :--- | :--- | :--- |
+| **`faithfulness`** | RAG Groundedness | $\ge 75\%$ | Measures factual alignment between claims made in the synthesized travel itinerary and retrieved specialist MCP tool contexts (flights from AviationStack, hotels from Tavily, weather from OpenWeather, budget data) without hallucinating fictional prices or amenities. |
+| **`constraint_adherence`** | User Satisfaction | $\ge 80\%$ | Evaluates whether the generated plan strictly satisfies the user's budget ceiling, duration, origin, destination, and travel style preferences. |
+| **`itinerary_feasibility`** | Actionability & Scheduling | $\ge 75\%$ | Assesses whether daily itineraries are realistically sequenced by geography and practical for actual travel pacing without impossible intra-day transit times. |
+| **`agent_goal_accuracy`** | Multi-Agent Goal Achievement | $\ge 80\%$ | Quantifies how comprehensively the coordinated multi-agent team fulfilled the traveler's core planning intent. |
+
+### CLI Evaluation Runner (`backend/evaluate_system.py`)
+
+A dedicated CLI evaluation tool allows developers and CI/CD pipelines to benchmark or evaluate plans from the terminal:
+
+```bash
+# 1. Run the full multi-agent benchmark suite (all standard cases)
+python backend/evaluate_system.py --benchmark
+
+# 2. Run benchmark on 1 case (quick smoke test)
+python backend/evaluate_system.py --benchmark --limit 1
+
+# 3. Output benchmark results as structured JSON (for CI/CD pipelines)
+python backend/evaluate_system.py --benchmark --limit 1 --json
+
+# 4. List all active evaluation metrics and definitions
+python backend/evaluate_system.py --list-metrics
+
+# 5. Evaluate a custom query and generated plan against retrieved MCP context
+python backend/evaluate_system.py \
+  --query "Plan 3 days in Rome under $800" \
+  --plan "Day 1: Colosseum ($20), YellowSquare hostel ($55/night)... Total: $620." \
+  --context "Colosseum admission is 18 EUR. Roma 72h transit pass is 24 EUR."
+```
+
+#### Sample Benchmark CLI Output:
+```text
+==============================================================================
+          RAGAS SYSTEM BENCHMARK EVALUATION REPORT
+==============================================================================
+  Benchmark Cases Evaluated: 1
+  Overall System Score:      89.60%
+  System Status:             PASSED (1/1 cases passed)
+
+------------------------------------------------------------------------------
+  LANGSMITH OBSERVABILITY TRACE
+------------------------------------------------------------------------------
+  LangSmith Project:   Travel_Agent-travel-system
+  Tracing Active:      True
+  LangSmith Trace URL: https://smith.langchain.com/o/default/projects/p/Travel_Agent-travel-system?runId=...
+
+------------------------------------------------------------------------------
+  SYSTEM-WIDE AVERAGE METRICS
+------------------------------------------------------------------------------
+  agent_goal_accuracy       : [██████████████████░░]  89.0% (0.890)
+  constraint_adherence      : [██████████████████░░]  92.0% (0.920)
+  faithfulness              : [██████████████████░░]  88.0% (0.880)
+  itinerary_feasibility     : [██████████████████░░]  90.0% (0.900)
+==============================================================================
+```
+
+### In-App UI Evaluation Capabilities
+
+1. **Ragas Evaluation Tab in Tools Explorer**: Click **MCP Tools** in the navigation header, select the **Ragas Evaluation** tab, choose between running standard system benchmarks or custom plan assessments, and view interactive metric progress bars, status badges, and direct LangSmith trace links.
+2. **One-Click Itinerary Evaluator**: Inside the finalized or draft travel plan card (`ItineraryViewer`), click the **Ragas Score** button to automatically run the 4 Ragas metrics on the active itinerary and its retrieved specialist findings.
+
+---
+
+## Key Features & Structural Flow
+
+### Frontend Architecture & UI Flow
+
+Built with **Next.js 16** (App Router & Turbopack), **React 19**, **Tailwind CSS 3.4**, and **Lucide React**:
+
+```
+[User Browser]
+       │
+       ▼
+┌──────────────────┐
+│  Navbar & Theme  │─── Polling /health Heartbeat ───► [FastAPI Port 8000]
+└────────┬─────────┘
+         │
+         ▼
+┌──────────────────┐
+│  PlannerInput    │─── Natural Language Prompt ─────► POST /api/travel
+└────────┬─────────┘
+         │
+         ▼
+┌──────────────────┐
+│ SupervisorTrace  │◄── Guardrail Status & Chips ──── Extracted Trip Constraints & LLM Calls
+└────────┬─────────┘    └── LangSmith Deep Link Pill
+         │
+         ▼ (If requires_approval: true)
+┌──────────────────┐
+│  HitlReviewCard  │─── User Feedback / Approval ────► POST /api/travel/approve
+└────────┬─────────┘    └── Confetti Celebration on Approval
+         │
+         ▼
+┌──────────────────┐
+│ ItineraryViewer  │─── Tab 1: Integrated GFM Plan ─── Copy / Print / PDF Export
+└────────┬─────────┘─── Tab 2: Specialist Findings ─── Flights, Hotels, Weather, Budget
+         │
+         ▼
+┌──────────────────┐
+│ Ragas Score Card │─── One-Click Evaluation ────────► POST /api/evaluate
+└──────────────────┘    └── 4 Numeric Metric Progress Bars + LangSmith Trace URL
+```
+
+1. **Navigation & Global Controls (`Navbar.tsx` & `ThemeToggle.tsx`)**:
+   - **Live Backend Heartbeat Pill**: Performs periodic 30-second health pings against `GET /health` to display live connectivity status (`FastAPI Live` with pulsing green dot, `FastAPI Offline` in red, or `Connecting...` in amber).
+   - **MCP Tools & Ragas Explorer Trigger**: Opens the modal dialog to test individual backend tools or run benchmark evaluations.
+   - **Interactive API Documentation Shortcut**: Direct link to the backend's interactive Swagger OpenAPI UI (`/docs`).
+   - **Flicker-Free Theming**: System-aware Dark, Light, and System themes powered by `next-themes`.
+
+2. **Query Intake & Starter Chips (`HeroSection.tsx` & `PlannerInput.tsx`)**:
+   - Expressive hero banner with pre-crafted starter query chips (e.g., *"3 days in Rome under $800"*, *"5-day Kyoto & Osaka cultural tour"*, *"Bali family resort getaway"*).
+   - Multi-line conversational prompt textarea with keyboard submission (`Enter` to submit, `Shift+Enter` for newline).
+   - Automatically disables new submissions while an active workflow is paused at the Human-in-the-Loop review gate to prevent out-of-order state overwrites.
+
+3. **Supervisor Execution Trace (`SupervisorTrace.tsx`)**:
+   - **Real-Time Guardrail Pill**: Clearly indicates whether the prompt passed safety and travel-domain validation or was blocked by the input guardrail.
+   - **Structured Trip Constraint Badges**: Displays extracted parameters parsed by the supervisor: Destination, Origin, Duration, Budget, Travel Style, and Special Preferences.
+   - **Specialist Agent Indicators**: Color-coded badges with dynamic icons for `flight_agent` (AviationStack), `hotel_agent` (Tavily), `weather_agent` (OpenWeather), `budget_agent`, and `itinerary_agent`.
+   - **Telemetry & Trace Link**: Displays total LLM calls executed during the workflow and includes a direct **LangSmith Trace** badge linking to the exact execution trace run tree.
+
+4. **Human-in-the-Loop Approval Gate (`HitlReviewCard.tsx`)**:
+   - Visual alert indicating that the agent network has drafted an itinerary and is paused waiting for traveler review.
+   - Interactive revision textarea allowing travelers to request changes (e.g., *"Find a cheaper hotel in Shinjuku"*, *"Swap Day 3 for a museum visit"*).
+   - Dual actions: **Approve & Polish Plan** (which triggers a celebratory `canvas-confetti` burst and finalizes the plan) or **Request Revisions** (which resumes the workflow with feedback).
+
+5. **Integrated Itinerary Viewer (`ItineraryViewer.tsx`)**:
+   - **GitHub-Flavored Markdown (GFM)**: Renders headers, daily schedules, tables, bulleted lists, and cost breakdowns with responsive typography.
+   - **Tabbed Specialist Data View**: Switch between the unified **Integrated Itinerary** and raw domain intelligence tabs displaying flight feasibility from AviationStack, accommodations from Tavily, meteorological data from OpenWeather, and financial analysis from the Budget Analyst.
+   - **Document Utilities**: One-click clipboard copy with status feedback and native browser Print / PDF export styling.
+   - **One-Click Ragas Evaluation Scorecard**: Embedded directly in the header. Clicking **Ragas Score** invokes `POST /api/evaluate` to score the generated plan across the 4 Ragas metrics, rendering an inline quality report with percentage progress bars and a direct link to the LangSmith evaluation trace.
+
+6. **MCP Tools & Ragas Evaluation Explorer (`ToolsModal.tsx`)**:
+   - Full-featured testbench modal with dedicated tabs:
+     - **Weather MCP**: Direct city meteorological lookup via OpenWeather.
+     - **Extract Destination**: NLP extraction of target destinations from unstructured text.
+     - **Tavily Hotels**: Direct accommodation query via Tavily Search.
+     - **Server Status**: Connectivity and live tool verification across all configured MCP servers.
+     - **Ragas Evaluation**: Switch between running the standard multi-case benchmark suite (1, 2, or 3 scenarios) or evaluating custom query/plan pairs with visual score breakdown cards.
+
+---
+
+### Backend & Agentic Core Flow
+
+Built with **FastAPI 0.136**, **LangGraph 1.2.2**, **Python 3.10+ / 3.12**, and **Ragas 0.4.3**:
+
+1. **Input Guardrail & Dynamic Supervisor Routing**:
+   - The user query first enters `supervisor_node` powered by Groq `llama-3.3-70b-versatile`.
+   - Evaluates the query against safety criteria (guardrail against prompt injection, malicious instructions, or off-topic non-travel domains).
+   - If blocked, execution routes to `guardrail_blocked_node`, returning a safe polite rejection and stopping further tool or LLM execution.
+   - If allowed, extracts structured constraints (`TripConstraints`) and selects which specialist agent nodes must fire.
+
+2. **Model Context Protocol (MCP) Multi-Server Client**:
+   - Managed via `langchain-mcp-adapters` in `backend/services/mcp_service.py`.
+   - **AviationStack MCP**: Subprocess execution via `uvx aviationstack-mcp` using `stdio` for airport listings, airline routes, and flight data.
+   - **Tavily MCP**: HTTP streaming connection via `streamable_http` to `https://mcp.tavily.com/mcp` for accommodation recommendations and neighborhood intelligence.
+   - **OpenWeather MCP**: Python subprocess running `openweather-mcp` via `stdio` for real-time temperature, conditions, and 5-day forecasts.
+
+3. **Specialist Agents**:
+   - **Flight Agent**: Queries AviationStack tools to assess routing feasibility, nearby hubs, and carrier options.
+   - **Hotel Agent**: Queries Tavily MCP for hotel options, boutique stays, and neighborhood vibe.
+   - **Weather Agent**: Formulates queries to OpenWeather MCP and extracts meteorological conditions.
+   - **Budget Analyst**: Analyzes lodging, transit, food, and activity costs against the user's budget ceiling.
+   - **Itinerary Agent**: Aggregates all specialist findings into a cohesive, structured draft travel itinerary.
+
+4. **Human-in-the-Loop Interrupt & Checkpointing**:
+   - LangGraph's `interrupt({"approval_request": ...})` suspends workflow execution right after the draft itinerary is generated.
+   - State values are persisted to PostgreSQL (`PostgresSaver`) when `DATABASE_URL` is configured, or in-memory (`MemorySaver`) fallback.
+   - When the user submits approval or revision feedback via `POST /api/travel/approve`, the checkpointer resumes graph execution using `Command(resume={"approved": ..., "feedback": ...})`.
+   - **Final Polishing Agent**: Incorporates the user's revision notes or final polish instructions to synthesize a finalized itinerary.
+
+5. **Ragas Quantitative Evaluation Engine**:
+   - Implemented in `backend/services/ragas_service.py` using `ragas==0.4.3`.
+   - Four specialized metrics: `faithfulness`, `constraint_adherence`, `itinerary_feasibility`, and `agent_goal_accuracy`.
+   - Polyfills compatibility with `langchain-community 0.4.x` and LangChain 1.x models.
+   - Uses `LangchainLLMWrapper(ChatGroq(...))` ensuring all evaluator prompts, reasoning trees, and numeric decisions automatically stream to LangSmith.
+   - Surfaces evaluation via REST endpoints (`/api/evaluate`, `/api/evaluate/benchmark`, `/api/evaluate/metrics`) and CLI (`backend/evaluate_system.py`).
+
+6. **Concurrency & Python 3.12+ Async Compatibility**:
+   - Includes `nest_asyncio.apply()` and a custom `_safe_asyncio_run` wrapper to resolve Python 3.12+ `loop_factory` conflicts between FastAPI, Uvicorn, and synchronous LangGraph nodes invoking asynchronous MCP client tools.
 
 ---
 
@@ -203,20 +441,24 @@ LangGraph_Multi_Agent_MCP_Guardrail_HITL_Travel_System/
 │   ├── Dockerfile                     # Backend container image definition (Python 3.12 + uv/uvx)
 │   ├── .dockerignore                  # Backend Docker ignore rules
 │   ├── main.py                        # FastAPI application entry point, CORS & routing
+│   ├── evaluate_system.py             # CLI runner for Ragas multi-agent benchmark & evaluation
 │   ├── config.py                      # Centralized configuration, paths & SSL certs
-│   ├── requirements.txt               # Backend Python dependencies
+│   ├── requirements.txt               # Backend Python dependencies (LangGraph, FastAPI, Ragas, MCP)
 │   ├── .env.example                   # Backend environment template
 │   ├── routers/                       # Modular FastAPI API routers
 │   │   ├── health.py                  # Health check & system architecture endpoints
 │   │   ├── tools.py                   # Direct MCP & specialist tool endpoints
-│   │   └── travel.py                  # Travel planning, approval, and state endpoints
+│   │   ├── travel.py                  # Travel planning, approval, and state endpoints
+│   │   └── evaluation.py              # Ragas quantitative evaluation & benchmark endpoints
 │   ├── schemas/                       # Pydantic v2 data models & validation
 │   │   ├── common.py                  # Health, system info, and error schemas
 │   │   ├── tools.py                   # Schemas for weather, destination, hotels, flights
-│   │   └── travel.py                  # Schemas for travel requests, responses, constraints
+│   │   ├── travel.py                  # Schemas for travel requests, responses, constraints
+│   │   └── evaluation.py              # Schemas for Ragas metrics, single plan eval & benchmarks
 │   └── services/                      # Agent graph and tool adapter implementations
 │       ├── graph.py                   # LangGraph StateGraph, nodes, edges & checkpointer
-│       └── mcp_service.py             # MultiServerMCPClient & MCP tool bindings
+│       ├── mcp_service.py             # MultiServerMCPClient & MCP tool bindings
+│       └── ragas_service.py           # Ragas metrics engine, benchmark cases & LangSmith bridge
 └── frontend/                          # Next.js 16 web application
     ├── Dockerfile                     # Multi-stage standalone production container image
     ├── .dockerignore                  # Frontend Docker ignore rules
@@ -492,6 +734,128 @@ Retrieves the raw checkpoint values and execution status from the LangGraph chec
 
 ---
 
+### Ragas Evaluation Endpoints
+
+#### 1. Evaluate Travel Plan or Checkpoint
+`POST /api/evaluate`
+
+Executes Ragas quantitative evaluation on a single travel plan or automatically extracts and evaluates checkpoint state for a given `thread_id`.
+
+**Request Payload (Explicit Query & Response):**
+```json
+{
+  "query": "Plan a 3-day budget trip to Rome under $800",
+  "response": "Day 1: Colosseum ($20), YellowSquare Rome hostel ($55/night)... Total: $620.",
+  "contexts": [
+    "Colosseum ticket 18 EUR. Roma 72h transit pass 24 EUR. Flight round-trip JFK to FCO $450."
+  ]
+}
+```
+
+**Request Payload (Via Checkpoint Thread ID):**
+```json
+{
+  "thread_id": "user_4a8f9c1b2e"
+}
+```
+
+**Response Payload (`200 OK`):**
+```json
+{
+  "success": true,
+  "query": "Plan a 3-day budget trip to Rome under $800",
+  "overall_score": 0.885,
+  "metrics": [
+    {
+      "name": "faithfulness",
+      "score": 0.91,
+      "passed": true,
+      "description": "Measures factual alignment with retrieved MCP tool contexts.",
+      "reason": "Itinerary statements verified against retrieved agent contexts without hallucination."
+    },
+    {
+      "name": "constraint_adherence",
+      "score": 0.94,
+      "passed": true,
+      "description": "Evaluates satisfaction of budget, duration, origin, and style constraints.",
+      "reason": "All primary trip parameters were satisfied in the synthesized travel schedule."
+    },
+    {
+      "name": "itinerary_feasibility",
+      "score": 0.86,
+      "passed": true,
+      "description": "Assesses geographic sequencing and day-by-day practical travel pacing.",
+      "reason": "Activities are geographically clustered with feasible transit logistics."
+    },
+    {
+      "name": "agent_goal_accuracy",
+      "score": 0.83,
+      "passed": true,
+      "description": "Quantifies multi-agent fulfillment of the traveler's core planning goals.",
+      "reason": "Pipeline produced a cohesive, actionable itinerary satisfying traveler intent."
+    }
+  ],
+  "faithfulness_score": 0.91,
+  "constraint_adherence_score": 0.94,
+  "itinerary_feasibility_score": 0.86,
+  "agent_goal_accuracy_score": 0.83,
+  "langsmith_run_id": "0194e4b2-c321-7290-a541-efc543210456",
+  "langsmith_trace_url": "https://smith.langchain.com/o/default/projects/p/Travel_Agent-travel-system?runId=0194e4b2-c321-7290-a541-efc543210456"
+}
+```
+
+#### 2. Run Full System Benchmark
+`POST /api/evaluate/benchmark`
+
+Executes Ragas evaluation across a multi-scenario travel benchmark suite (family cultural trip, luxury romantic holiday, budget weekend getaway) and computes aggregate system-level scores.
+
+**Request Payload:**
+```json
+{
+  "limit": 3
+}
+```
+
+**Response Payload (`200 OK`):**
+```json
+{
+  "success": true,
+  "total_cases": 3,
+  "overall_benchmark_score": 0.896,
+  "average_scores": {
+    "faithfulness": 0.880,
+    "constraint_adherence": 0.920,
+    "itinerary_feasibility": 0.900,
+    "agent_goal_accuracy": 0.890
+  },
+  "case_results": [
+    {
+      "case_id": "kyoto_osaka_culture_5d",
+      "title": "5-Day Cultural Trip to Kyoto & Osaka ($2,000)",
+      "query": "Plan a 5-day cultural trip to Kyoto and Osaka from Singapore on a $2,000 budget...",
+      "overall_score": 0.896,
+      "metrics": {
+        "faithfulness": 0.88,
+        "constraint_adherence": 0.92,
+        "itinerary_feasibility": 0.90,
+        "agent_goal_accuracy": 0.89
+      },
+      "passed": true
+    }
+  ],
+  "langsmith_project": "Travel_Agent-travel-system",
+  "langsmith_trace_url": "https://smith.langchain.com/o/default/projects/p/Travel_Agent-travel-system?runId=...",
+  "summary": "TripMate AI passed 3/3 benchmark scenarios with an overall quality rating of 89%."
+}
+```
+
+#### 3. List Evaluation Metrics
+`GET /api/evaluate/metrics`
+
+Returns metadata, target thresholds, and definitions for all active Ragas evaluators.
+
+---
+
 ### MCP & Specialist Tool Endpoints
 
 | Method | Path | Description | Example Payload |
@@ -511,7 +875,9 @@ Retrieves the raw checkpoint values and execution status from the LangGraph chec
 
 ---
 
-## How It Works (Workflow Lifecycle)
+## How It Works (Workflow Lifecycles)
+
+### Lifecycle 1: Multi-Agent Travel Planning & Human-in-the-Loop (HITL) Workflow
 
 ```mermaid
 sequenceDiagram
@@ -526,33 +892,83 @@ sequenceDiagram
     participant Final as Final Polishing Agent
 
     User->>UI: Enters travel prompt
-    UI->>API: POST /api/travel
-    API->>Sup: Evaluate guardrail & route
-    alt Request Violates Guardrail
-        Sup-->>API: Blocked (Off-topic / unsafe)
-        API-->>UI: Guardrail explanation returned
-    else Valid Travel Request
-        Sup->>Specs: Dispatch tasks (Flights, Hotels, Weather, Budget)
-        Specs-->>Itin: Aggregate domain results
-        Itin->>HITL: Create draft & trigger interrupt()
-        HITL-->>API: Paused execution state
-        API-->>UI: Draft returned with requires_approval: true
-        UI-->>User: Displays Draft & HITL Review Card
+    UI->>API: POST /api/travel {message, thread_id}
+    API->>Sup: Evaluate input guardrail & extract constraints
+    alt Request Violates Guardrail (Off-Topic or Unsafe)
+        Sup-->>API: Guardrail blocked response
+        API-->>UI: Displays safety rejection & advice
+    else Valid Travel Planning Request
+        Sup->>Specs: Dispatch tasks (Flight MCP, Hotel MCP, Weather MCP, Budget)
+        Specs-->>Itin: Aggregate specialist intelligence & facts
+        Itin->>HITL: Draft integrated schedule & trigger interrupt()
+        HITL-->>API: Paused execution state with checkpoint
+        API-->>UI: Returns draft with requires_approval: true
+        UI-->>User: Displays Draft Itinerary & HitlReviewCard
     end
 
     alt User Requests Revisions
-        User->>UI: Submits revision feedback
-        UI->>API: POST /api/travel/approve (approved: false, feedback: "...")
+        User->>UI: Enters custom revision feedback
+        UI->>API: POST /api/travel/approve {thread_id, approved: false, feedback: "..."}
         API->>Final: Resumes with Command(resume={approved: false, feedback})
-        Final-->>API: Revised final plan generated
-        API-->>UI: Updated travel plan rendered
+        Final-->>API: Revised final itinerary synthesized
+        API-->>UI: Updated final plan rendered in ItineraryViewer
     else User Approves Plan
         User->>UI: Clicks "Approve & Polish Plan"
-        UI->>API: POST /api/travel/approve (approved: true)
+        UI->>API: POST /api/travel/approve {thread_id, approved: true}
         API->>Final: Resumes with Command(resume={approved: true})
-        Final-->>API: Polished final itinerary
-        API-->>UI: Renders final itinerary with confetti celebration
+        Final-->>API: Finalized, polished itinerary synthesized
+        API-->>UI: Renders finalized plan with confetti celebration
     end
+```
+
+### Lifecycle 2: Quantitative Ragas Evaluation & LangSmith Trace Flow
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as Traveler / Operator / CI Pipeline
+    participant UI as Next.js 16 UI (ItineraryViewer / ToolsModal)
+    participant API as FastAPI Backend (/api/evaluate)
+    participant Ragas as Ragas Evaluation Service (ragas_service.py)
+    participant LLM as Evaluator LLM (LangchainLLMWrapper)
+    participant Smith as LangSmith Observability Platform
+
+    User->>UI: Clicks "Ragas Score" on Itinerary (or runs benchmark in modal)
+    UI->>API: POST /api/evaluate {query, response, contexts, thread_id}
+    API->>Ragas: evaluate_single_plan(query, response, contexts)
+
+    rect rgb(245, 240, 255)
+        Note over Ragas,LLM: Evaluator Metric 1: RAG Faithfulness
+        Ragas->>LLM: _Faithfulness.evaluate() [Claims vs. Specialist Contexts]
+        LLM-->>Smith: Stream evaluator prompts, tokens & latency
+        LLM->>Ragas: Faithfulness score (0.0 - 1.0)
+    end
+
+    rect rgb(240, 248, 255)
+        Note over Ragas,LLM: Evaluator Metric 2: User Constraint Adherence
+        Ragas->>LLM: _AspectCritic(constraint_adherence).evaluate() [Budget, Duration, Style]
+        LLM-->>Smith: Stream evaluator prompts, tokens & latency
+        LLM->>Ragas: Constraint adherence score (0.0 - 1.0)
+    end
+
+    rect rgb(240, 255, 245)
+        Note over Ragas,LLM: Evaluator Metric 3: Itinerary Feasibility
+        Ragas->>LLM: _AspectCritic(itinerary_feasibility).evaluate() [Geographic Sequencing & Pacing]
+        LLM-->>Smith: Stream evaluator prompts, tokens & latency
+        LLM->>Ragas: Feasibility score (0.0 - 1.0)
+    end
+
+    rect rgb(255, 250, 240)
+        Note over Ragas,LLM: Evaluator Metric 4: Multi-Agent Goal Accuracy
+        Ragas->>LLM: _AgentGoalAccuracyWithoutReference.evaluate() [Holistic Goal Fulfillment]
+        LLM-->>Smith: Stream evaluator prompts, tokens & latency
+        LLM->>Ragas: Goal accuracy score (0.0 - 1.0)
+    end
+
+    Smith-->>Ragas: Generates Run ID & returns LangSmith Trace URL
+    Ragas-->>API: EvaluationResponse {overall_score, metrics, langsmith_trace_url}
+    API-->>UI: HTTP 200 OK (Evaluation Report Payload)
+    UI-->>User: Renders score progress bars, status badge & one-click LangSmith trace link
 ```
 
 ---

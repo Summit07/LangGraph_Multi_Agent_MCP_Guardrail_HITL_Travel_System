@@ -7,14 +7,17 @@ import {
   CloudSun,
   MapPin,
   Building,
-  Plane,
   Activity,
   Loader2,
-  CheckCircle2,
   AlertCircle,
+  Sparkles,
+  ExternalLink,
+  Award,
+  CheckCircle2,
+  BarChart3,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import { ToolsStatusResponse } from "@/lib/types";
+import { BenchmarkRunResponse, EvaluationResponse, ToolsStatusResponse } from "@/lib/types";
 
 interface ToolsModalProps {
   isOpen: boolean;
@@ -22,12 +25,28 @@ interface ToolsModalProps {
 }
 
 export function ToolsModal({ isOpen, onClose }: ToolsModalProps) {
-  const [activeTab, setActiveTab] = useState<"weather" | "destination" | "hotels" | "status">("weather");
+  const [activeTab, setActiveTab] = useState<
+    "weather" | "destination" | "hotels" | "status" | "evaluation"
+  >("weather");
   const [city, setCity] = useState("Tokyo");
   const [destQuery, setDestQuery] = useState("We want to visit Rome and Florence next spring");
   const [hotelQuery, setHotelQuery] = useState("Best boutique hotels in Shinjuku Tokyo");
+
+  // Evaluation tab state
+  const [evalMode, setEvalMode] = useState<"benchmark" | "custom">("benchmark");
+  const [benchmarkLimit, setBenchmarkLimit] = useState<number>(1);
+  const [customQuery, setCustomQuery] = useState("Plan a 3-day budget trip to Rome under $800");
+  const [customPlan, setCustomPlan] = useState(
+    "Day 1: Colosseum & Forum ($20 ticket). Stay at YellowSquare Rome hostel ($55/night). Pizza at Pinsere ($12).\n" +
+      "Day 2: Vatican Museums ($17) & St. Peter's (Free). Walk Trastevere. Pasta at Da Enzo ($22).\n" +
+      "Day 3: Pantheon (Free) & Trevi Fountain. Metro pass ($7/day). Total Estimated Cost: $620."
+  );
+  const [customContext, setCustomContext] = useState(
+    "Colosseum ticket 18 EUR. Roma 72h public transit pass 24 EUR. Flight round-trip JFK to FCO $450. Weather mild 20°C."
+  );
+
   const [loading, setLoading] = useState(false);
-  const [output, setOutput] = useState<unknown>(null);
+  const [output, setOutput] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
 
   if (!isOpen) return null;
@@ -50,6 +69,18 @@ export function ToolsModal({ isOpen, onClose }: ToolsModalProps) {
       } else if (activeTab === "status") {
         const res = await api.getToolsStatus();
         setOutput(res);
+      } else if (activeTab === "evaluation") {
+        if (evalMode === "benchmark") {
+          const res = await api.runBenchmark(benchmarkLimit);
+          setOutput(res);
+        } else {
+          const res = await api.evaluatePlan({
+            query: customQuery,
+            response: customPlan,
+            contexts: [customContext],
+          });
+          setOutput(res);
+        }
       }
     } catch (err: unknown) {
       if (err instanceof Error) {
@@ -62,9 +93,15 @@ export function ToolsModal({ isOpen, onClose }: ToolsModalProps) {
     }
   };
 
+  const isBenchmarkOutput = (res: unknown): res is BenchmarkRunResponse =>
+    Boolean(res && typeof res === "object" && "overall_benchmark_score" in res);
+
+  const isEvaluationOutput = (res: unknown): res is EvaluationResponse =>
+    Boolean(res && typeof res === "object" && "overall_score" in res && "metrics" in res);
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="relative w-full max-w-2xl rounded-3xl glass-card p-6 shadow-2xl border border-slate-200 dark:border-slate-800 max-h-[90vh] flex flex-col overflow-hidden">
+      <div className="relative w-full max-w-3xl rounded-3xl glass-card p-6 shadow-2xl border border-slate-200 dark:border-slate-800 max-h-[92vh] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-slate-200/80 dark:border-slate-800/80">
           <div className="flex items-center space-x-2.5">
@@ -73,10 +110,10 @@ export function ToolsModal({ isOpen, onClose }: ToolsModalProps) {
             </div>
             <div>
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                MCP Tools Explorer
+                MCP Tools & Ragas Evaluation Explorer
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Test FastAPI MCP endpoints directly
+                Directly invoke specialist MCP tools or evaluate pipeline quality with Ragas & LangSmith
               </p>
             </div>
           </div>
@@ -149,6 +186,21 @@ export function ToolsModal({ isOpen, onClose }: ToolsModalProps) {
             <Activity className="w-3.5 h-3.5" />
             <span>Server Status</span>
           </button>
+
+          <button
+            onClick={() => {
+              setActiveTab("evaluation");
+              setOutput(null);
+            }}
+            className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-xl font-medium transition-all ${
+              activeTab === "evaluation"
+                ? "bg-purple-600 text-white shadow-sm"
+                : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Ragas Evaluation</span>
+          </button>
         </div>
 
         {/* Input / Form area */}
@@ -201,20 +253,119 @@ export function ToolsModal({ isOpen, onClose }: ToolsModalProps) {
             </p>
           )}
 
-          <div className="flex justify-end">
+          {activeTab === "evaluation" && (
+            <div className="space-y-3">
+              <div className="flex items-center space-x-3 text-xs">
+                <span className="font-semibold text-slate-700 dark:text-slate-300">Mode:</span>
+                <label className="flex items-center space-x-1.5 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="evalMode"
+                    value="benchmark"
+                    checked={evalMode === "benchmark"}
+                    onChange={() => setEvalMode("benchmark")}
+                    className="accent-purple-600"
+                  />
+                  <span>System Benchmark</span>
+                </label>
+                <label className="flex items-center space-x-1.5 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="evalMode"
+                    value="custom"
+                    checked={evalMode === "custom"}
+                    onChange={() => setEvalMode("custom")}
+                    className="accent-purple-600"
+                  />
+                  <span>Custom Query/Plan</span>
+                </label>
+              </div>
+
+              {evalMode === "benchmark" ? (
+                <div className="flex items-center space-x-3 text-xs">
+                  <label className="text-slate-600 dark:text-slate-400">Benchmark Cases:</label>
+                  <select
+                    value={benchmarkLimit}
+                    onChange={(e) => setBenchmarkLimit(Number(e.target.value))}
+                    className="px-2.5 py-1 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 text-xs focus:outline-none"
+                  >
+                    <option value={1}>1 Case (Quick Test - Paris 3-Day Budget)</option>
+                    <option value={2}>2 Cases (Paris + Tokyo 5-Day Luxury)</option>
+                    <option value={3}>3 Cases (Full Suite: Paris, Tokyo, Bali Family)</option>
+                  </select>
+                </div>
+              ) : (
+                <div className="space-y-2 text-xs">
+                  <div>
+                    <label className="block font-medium text-slate-700 dark:text-slate-300 mb-0.5">
+                      User Query:
+                    </label>
+                    <input
+                      type="text"
+                      value={customQuery}
+                      onChange={(e) => setCustomQuery(e.target.value)}
+                      className="w-full px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-slate-700 dark:text-slate-300 mb-0.5">
+                      Generated Plan:
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={customPlan}
+                      onChange={(e) => setCustomPlan(e.target.value)}
+                      className="w-full px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 font-mono text-[11px]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-slate-700 dark:text-slate-300 mb-0.5">
+                      MCP Contexts:
+                    </label>
+                    <input
+                      type="text"
+                      value={customContext}
+                      onChange={(e) => setCustomContext(e.target.value)}
+                      className="w-full px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 font-mono text-[11px]"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="flex justify-end pt-1">
             <button
               onClick={runTool}
               disabled={loading}
-              className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium shadow-sm disabled:opacity-50 transition-all"
+              className={`inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl text-white text-xs font-medium shadow-sm disabled:opacity-50 transition-all ${
+                activeTab === "evaluation"
+                  ? "bg-purple-600 hover:bg-purple-500 shadow-purple-500/20"
+                  : "bg-indigo-600 hover:bg-indigo-500 shadow-indigo-500/20"
+              }`}
             >
-              {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Activity className="w-3.5 h-3.5" />}
-              <span>{activeTab === "status" ? "Check Status" : "Invoke MCP Tool"}</span>
+              {loading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : activeTab === "evaluation" ? (
+                <Sparkles className="w-3.5 h-3.5" />
+              ) : (
+                <Activity className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {activeTab === "status"
+                  ? "Check Status"
+                  : activeTab === "evaluation"
+                  ? loading
+                    ? "Evaluating via Ragas..."
+                    : "Run Ragas Evaluation"
+                  : "Invoke MCP Tool"}
+              </span>
             </button>
           </div>
         </div>
 
         {/* Results Area */}
-        <div className="flex-1 overflow-y-auto mt-2 p-3 rounded-2xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 font-mono text-xs">
+        <div className="flex-1 overflow-y-auto mt-2 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 text-xs">
           {error && (
             <div className="flex items-center space-x-2 text-rose-500 p-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
@@ -222,15 +373,204 @@ export function ToolsModal({ isOpen, onClose }: ToolsModalProps) {
             </div>
           )}
 
-          {output ? (
-            <pre className="text-slate-800 dark:text-slate-200 whitespace-pre-wrap break-words">
+          {/* Ragas Benchmark Report View */}
+          {isBenchmarkOutput(output) && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+                <div className="flex items-center space-x-2">
+                  <Award className="w-5 h-5 text-purple-600 dark:text-purple-400" />
+                  <div>
+                    <h4 className="font-bold text-slate-900 dark:text-white">
+                      Ragas Benchmark Report
+                    </h4>
+                    <p className="text-[11px] text-slate-500">
+                      Evaluated {output.total_cases} test cases • Average Score:{" "}
+                      <span className="font-semibold text-purple-600 dark:text-purple-400">
+                        {(output.overall_benchmark_score * 100).toFixed(1)}%
+                      </span>
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center space-x-2">
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                      output.overall_benchmark_score >= 0.70
+                        ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                        : "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                    }`}
+                  >
+                    {output.overall_benchmark_score >= 0.70 ? "passed" : "needs_review"}
+                  </span>
+
+                  {output.langsmith_trace_url && (
+                    <a
+                      href={output.langsmith_trace_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-xl bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/40 dark:hover:bg-purple-900/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800 text-[11px] font-medium transition-colors"
+                    >
+                      <Activity className="w-3 h-3 animate-pulse text-purple-500" />
+                      <span>LangSmith Trace</span>
+                      <ExternalLink className="w-3 h-3 opacity-60" />
+                    </a>
+                  )}
+                </div>
+              </div>
+
+              {/* Metric Breakdown Bars */}
+              <div className="space-y-2">
+                <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                  SYSTEM-WIDE AVERAGE SCORES:
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {Object.entries(output.average_scores || {}).map(([metric, score]) => (
+                    <div
+                      key={metric}
+                      className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800"
+                    >
+                      <div className="flex justify-between items-center text-[11px] font-medium mb-1">
+                        <span className="capitalize">{metric.replace(/_/g, " ")}</span>
+                        <span className="font-mono text-purple-600 dark:text-purple-400">
+                          {(score * 100).toFixed(1)}%
+                        </span>
+                      </div>
+                      <div className="w-full bg-slate-100 dark:bg-slate-800 h-2 rounded-full overflow-hidden">
+                        <div
+                          className="bg-purple-600 h-2 rounded-full transition-all duration-500"
+                          style={{ width: `${Math.min(100, Math.max(0, score * 100))}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Case Results */}
+              <div className="space-y-2 pt-2">
+                <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                  EVALUATED BENCHMARK CASES:
+                </p>
+                {output.case_results.map((c) => (
+                  <div
+                    key={c.case_id}
+                    className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-2"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-slate-800 dark:text-slate-200 text-xs">
+                        {c.title}
+                      </span>
+                      <span className="font-mono text-[11px] font-semibold text-purple-600 dark:text-purple-400">
+                        Score: {(c.overall_score * 100).toFixed(1)}%
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10px]">
+                      {Object.entries(c.metrics || {}).map(([mName, mScore]) => (
+                        <div
+                          key={mName}
+                          className="p-1.5 rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-850"
+                        >
+                          <div className="text-slate-500 capitalize truncate">
+                            {mName.replace(/_/g, " ")}
+                          </div>
+                          <div className="font-bold text-slate-700 dark:text-slate-300">
+                            {(mScore * 100).toFixed(0)}%
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Ragas Single Evaluation View */}
+          {isEvaluationOutput(output) && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+                <div className="flex items-center space-x-2">
+                  <Award className="w-5 h-5 text-purple-600 dark:text-purple-400" />
+                  <div>
+                    <h4 className="font-bold text-slate-900 dark:text-white">
+                      Ragas Evaluation Score
+                    </h4>
+                    <p className="text-[11px] text-slate-500">
+                      Composite Score:{" "}
+                      <span className="font-semibold text-purple-600 dark:text-purple-400">
+                        {(output.overall_score * 100).toFixed(1)}%
+                      </span>
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center space-x-2">
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                      output.overall_score >= 0.70
+                        ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                        : "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                    }`}
+                  >
+                    {output.overall_score >= 0.70 ? "passed" : "needs_review"}
+                  </span>
+
+                  {output.langsmith_trace_url && (
+                    <a
+                      href={output.langsmith_trace_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-xl bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/40 dark:hover:bg-purple-900/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800 text-[11px] font-medium transition-colors"
+                    >
+                      <Activity className="w-3 h-3 animate-pulse text-purple-500" />
+                      <span>LangSmith Trace</span>
+                      <ExternalLink className="w-3 h-3 opacity-60" />
+                    </a>
+                  )}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                {output.metrics.map((m) => (
+                  <div
+                    key={m.name}
+                    className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-1.5"
+                  >
+                    <div className="flex justify-between items-center text-xs font-semibold">
+                      <span className="capitalize">{m.name.replace(/_/g, " ")}</span>
+                      <span className="font-mono text-purple-600 dark:text-purple-400">
+                        {(m.score * 100).toFixed(1)}%
+                      </span>
+                    </div>
+                    <div className="w-full bg-slate-100 dark:bg-slate-800 h-2 rounded-full overflow-hidden">
+                      <div
+                        className="bg-purple-600 h-2 rounded-full transition-all duration-500"
+                        style={{ width: `${Math.min(100, Math.max(0, m.score * 100))}%` }}
+                      />
+                    </div>
+                    {m.reason && (
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed pt-1">
+                        {m.reason}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Standard JSON Fallback (for MCP tool calls) */}
+          {output && !isBenchmarkOutput(output) && !isEvaluationOutput(output) && (
+            <pre className="font-mono text-slate-800 dark:text-slate-200 whitespace-pre-wrap break-words">
               {JSON.stringify(output, null, 2)}
             </pre>
-          ) : !error && !loading ? (
+          )}
+
+          {!output && !error && !loading && (
             <p className="text-slate-400 text-center py-6 font-sans">
-              Click &quot;Invoke MCP Tool&quot; to inspect real-time responses.
+              Select an option above and click the action button to inspect real-time responses.
             </p>
-          ) : null}
+          )}
         </div>
       </div>
     </div>

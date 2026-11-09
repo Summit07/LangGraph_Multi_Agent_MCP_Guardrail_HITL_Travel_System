@@ -36,7 +36,7 @@ from backend.config import (
     STATIC_DIR,
     TEMPLATES_DIR,
 )
-from backend.routers import health_router, tools_router, travel_router
+from backend.routers import evaluation_router, health_router, tools_router, travel_router
 
 # Configure logging
 logging.basicConfig(
@@ -54,6 +54,10 @@ openapi_tags = [
     {
         "name": "MCP & Specialist Tools",
         "description": "Direct endpoints for OpenWeather, Tavily Search, AviationStack, and destination extraction MCP tools.",
+    },
+    {
+        "name": "Ragas Evaluation",
+        "description": "RAG and agent pipeline evaluation endpoints powered by Ragas metrics and LangSmith trace observability.",
     },
     {
         "name": "System & Health",
@@ -116,6 +120,7 @@ else:
 # Register API routers
 app.include_router(travel_router)
 app.include_router(tools_router)
+app.include_router(evaluation_router)
 app.include_router(health_router)
 
 

@@ -1,4 +1,14 @@
 from backend.schemas.common import ErrorResponse, HealthResponse, SystemInfoResponse
+from backend.schemas.evaluation import (
+    BenchmarkCaseResult,
+    BenchmarkRequest,
+    BenchmarkRunResponse,
+    EvaluationMetricScore,
+    EvaluationRequest,
+    EvaluationResponse,
+    MetricMetadata,
+    MetricScore,
+)
 from backend.schemas.travel import (
     ApprovalRequest,
     TravelRequest,
@@ -38,4 +48,12 @@ __all__ = [
     "FlightToolResponse",
     "MCPStatusItem",
     "ToolsStatusResponse",
+    "EvaluationRequest",
+    "BenchmarkRequest",
+    "MetricScore",
+    "EvaluationMetricScore",
+    "EvaluationResponse",
+    "BenchmarkCaseResult",
+    "BenchmarkRunResponse",
+    "MetricMetadata",
 ]
