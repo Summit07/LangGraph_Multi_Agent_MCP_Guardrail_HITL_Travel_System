@@ -1,3 +1,4 @@
+from backend.schemas.auth import AuthResponse, LoginRequest, SignupRequest, UserPublic
 from backend.schemas.common import ErrorResponse, HealthResponse, SystemInfoResponse
 from backend.schemas.evaluation import (
     BenchmarkCaseResult,
@@ -56,4 +57,8 @@ __all__ = [
     "BenchmarkCaseResult",
     "BenchmarkRunResponse",
     "MetricMetadata",
+    "SignupRequest",
+    "LoginRequest",
+    "UserPublic",
+    "AuthResponse",
 ]

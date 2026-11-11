@@ -220,3 +220,4 @@ __marimo__/
 
 node_modules
 .next
+backend/.users_store.json

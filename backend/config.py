@@ -78,12 +78,23 @@ if LANGSMITH_TRACING and LANGSMITH_API_KEY:
     os.environ["LANGCHAIN_ENDPOINT"] = LANGSMITH_ENDPOINT
     os.environ["LANGSMITH_ENDPOINT"] = LANGSMITH_ENDPOINT
 
-# MCP Server paths
+# MCP Server & Local Persistence paths
 WEATHER_SERVER_PATH = (
     PROJECT_ROOT / "custom_weather_mcp_server.py"
     if (PROJECT_ROOT / "custom_weather_mcp_server.py").is_file()
     else BACKEND_DIR / "custom_weather_mcp_server.py"
 )
+USERS_STORE_PATH = BACKEND_DIR / ".users_store.json"
+
+# JWT Authentication & Router Rate Limiting configuration
+JWT_SECRET_KEY = os.getenv(
+    "JWT_SECRET_KEY",
+    "travel-agent-ai-dev-jwt-secret-change-in-production",
+)
+JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
+JWT_ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("JWT_ACCESS_TOKEN_EXPIRE_MINUTES", "1440"))
+AUTH_RATE_LIMIT_PER_MIN = int(os.getenv("AUTH_RATE_LIMIT_PER_MIN", "5"))
+API_RATE_LIMIT_PER_MIN = int(os.getenv("API_RATE_LIMIT_PER_MIN", "100"))
 
 
 def get_formatted_database_url() -> str | None:

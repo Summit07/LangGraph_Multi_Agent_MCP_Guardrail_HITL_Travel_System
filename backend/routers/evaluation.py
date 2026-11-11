@@ -1,6 +1,6 @@
 import logging
 import traceback
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import JSONResponse
 
 from backend.schemas.common import ErrorResponse
@@ -11,18 +11,21 @@ from backend.schemas.evaluation import (
     EvaluationResponse,
     MetricMetadata,
 )
+from backend.services.auth_service import get_current_user
 from backend.services.ragas_service import (
     METRIC_DEFINITIONS,
     evaluate_single_plan,
     evaluate_thread_state,
     run_system_benchmark,
 )
+from backend.services.rate_limiter import api_rate_limiter
 
 logger = logging.getLogger("tripmate.routers.evaluation")
 
 router = APIRouter(
     prefix="/api/evaluate",
     tags=["Ragas Evaluation"],
+    dependencies=[Depends(get_current_user), Depends(api_rate_limiter)],
 )
 
 

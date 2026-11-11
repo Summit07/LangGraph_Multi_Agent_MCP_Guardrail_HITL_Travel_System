@@ -1,15 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Compass, Cpu, ExternalLink, Sparkles, Activity } from "lucide-react";
+import { Compass, Cpu, ExternalLink, Activity, LogOut, User } from "lucide-react";
 import { ThemeToggle } from "./ThemeToggle";
 import { api } from "@/lib/api";
+import { AuthUser } from "@/lib/types";
 
 interface NavbarProps {
   onOpenTools: () => void;
+  user?: AuthUser | null;
+  onLogout?: () => void;
 }
 
-export function Navbar({ onOpenTools }: NavbarProps) {
+export function Navbar({ onOpenTools, user, onLogout }: NavbarProps) {
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
 
   useEffect(() => {
@@ -92,18 +95,20 @@ export function Navbar({ onOpenTools }: NavbarProps) {
             </span>
           </div>
 
-          {/* MCP Tools Explorer Trigger */}
-          <button
-            onClick={onOpenTools}
-            className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl glass-panel text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-indigo-400 dark:hover:border-indigo-500 transition-all hover:bg-indigo-50/50 dark:hover:bg-indigo-950/30"
-          >
-            <Cpu className="w-3.5 h-3.5 text-indigo-500" />
-            <span className="hidden sm:inline">MCP Tools</span>
-          </button>
+          {/* MCP Tools Explorer Trigger (only shown after login) */}
+          {user && (
+            <button
+              onClick={onOpenTools}
+              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl glass-panel text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-indigo-400 dark:hover:border-indigo-500 transition-all hover:bg-indigo-50/50 dark:hover:bg-indigo-950/30"
+            >
+              <Cpu className="w-3.5 h-3.5 text-indigo-500" />
+              <span className="hidden sm:inline">MCP Tools</span>
+            </button>
+          )}
 
           {/* Swagger Documentation Link */}
           <a
-            href="http://127.0.0.1:8000/docs"
+            href={`${process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000"}/docs`}
             target="_blank"
             rel="noopener noreferrer"
             className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl glass-panel text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-indigo-400 dark:hover:border-indigo-500 transition-all hover:bg-indigo-50/50 dark:hover:bg-indigo-950/30"
@@ -113,6 +118,28 @@ export function Navbar({ onOpenTools }: NavbarProps) {
             <span className="hidden sm:inline">Swagger API</span>
             <ExternalLink className="w-3 h-3 opacity-60" />
           </a>
+
+          {/* Signed-in user pill & Logout */}
+          {user && (
+            <div className="flex items-center space-x-1.5">
+              <div
+                className="hidden lg:flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/50 border border-indigo-200/80 dark:border-indigo-800/80 text-xs font-medium text-indigo-700 dark:text-indigo-300"
+                title={user.email}
+              >
+                <User className="w-3.5 h-3.5 text-indigo-500" />
+                <span className="max-w-[110px] truncate">{user.name}</span>
+              </div>
+
+              <button
+                onClick={onLogout}
+                className="flex items-center space-x-1 px-2.5 py-1.5 rounded-xl glass-panel text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:border-rose-300 dark:hover:border-rose-800 transition-all"
+                title="Sign out"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Logout</span>
+              </button>
+            </div>
+          )}
 
           {/* Dark / Light Mode Switch */}
           <ThemeToggle />

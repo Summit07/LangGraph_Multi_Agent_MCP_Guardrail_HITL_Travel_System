@@ -26,10 +26,17 @@ def _safe_asyncio_run(main, *, debug=None, loop_factory=None, **kwargs):
 asyncio.run = _safe_asyncio_run
 
 import uvicorn
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.routers import evaluation_router, health_router, tools_router, travel_router
+from backend.routers import (
+    auth_router,
+    evaluation_router,
+    health_router,
+    tools_router,
+    travel_router,
+)
+from backend.services.rate_limiter import api_rate_limiter
 
 # Configure logging
 logging.basicConfig(
@@ -41,8 +48,12 @@ logger = logging.getLogger("Travel Agent.main")
 # OpenAPI tags metadata for Swagger documentation
 openapi_tags = [
     {
+        "name": "Authentication",
+        "description": "JWT signup, login, and profile endpoints (rate limited at 5 req/min).",
+    },
+    {
         "name": "Travel Planner",
-        "description": "Multi-Agent travel planning, dynamic supervisor routing, and Human-in-the-Loop review endpoints.",
+        "description": "Multi-Agent travel planning, dynamic supervisor routing, and Human-in-the-Loop review endpoints (JWT protected, 100 req/min).",
     },
     {
         "name": "MCP & Specialist Tools",
@@ -85,16 +96,23 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset", "Retry-After"],
 )
 
 # Register API routers
+app.include_router(auth_router)
 app.include_router(travel_router)
 app.include_router(tools_router)
 app.include_router(evaluation_router)
 app.include_router(health_router)
 
 
-@app.get("/", tags=["System & Health"], summary="API Root")
+@app.get(
+    "/",
+    tags=["System & Health"],
+    summary="API Root",
+    dependencies=[Depends(api_rate_limiter)],
+)
 async def root():
     """Root endpoint returning API metadata and documentation links."""
     return {

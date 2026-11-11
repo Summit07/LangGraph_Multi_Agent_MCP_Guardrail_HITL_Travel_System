@@ -1,6 +1,6 @@
 import logging
 import traceback
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import JSONResponse
 
 from backend.schemas.common import ErrorResponse
@@ -15,6 +15,7 @@ from backend.schemas.tools import (
     WeatherRequest,
     WeatherResponse,
 )
+from backend.services.auth_service import get_current_user
 from backend.services.mcp_service import (
     aviation_mcp_call,
     check_all_mcp_servers,
@@ -23,12 +24,14 @@ from backend.services.mcp_service import (
     tavily_mcp_search,
     weather_mcp_search,
 )
+from backend.services.rate_limiter import api_rate_limiter
 
 logger = logging.getLogger("Travel Agent.routers.tools")
 
 router = APIRouter(
     prefix="/api/tools",
     tags=["MCP & Specialist Tools"],
+    dependencies=[Depends(get_current_user), Depends(api_rate_limiter)],
 )
 
 

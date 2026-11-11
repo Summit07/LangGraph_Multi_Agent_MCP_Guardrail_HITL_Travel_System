@@ -37,6 +37,13 @@ services:
       PORT: "8000"
       DATABASE_URL: "postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-Travel_Agent}?sslmode=disable"
       GROQ_API_KEY: ${GROQ_API_KEY}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
+      GROQ_FALLBACK_MODELS: ${GROQ_FALLBACK_MODELS:-llama-3.3-70b-versatile,llama-3.1-8b-instant}
+      GROQ_TPM_LIMIT: ${GROQ_TPM_LIMIT:-8000}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-travel-agent-ai-dev-jwt-secret-change-in-production}
+      JWT_ACCESS_TOKEN_EXPIRE_MINUTES: ${JWT_ACCESS_TOKEN_EXPIRE_MINUTES:-1440}
+      AUTH_RATE_LIMIT_PER_MIN: ${AUTH_RATE_LIMIT_PER_MIN:-5}
+      API_RATE_LIMIT_PER_MIN: ${API_RATE_LIMIT_PER_MIN:-100}
       TAVILY_API_KEY: ${TAVILY_API_KEY:-}
       AVIATION_STACK_API_KEY: ${AVIATION_STACK_API_KEY:-}
       OPENWEATHER_API_KEY: ${OPENWEATHER_API_KEY:-}

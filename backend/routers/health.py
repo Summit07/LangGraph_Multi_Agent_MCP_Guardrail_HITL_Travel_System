@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Depends, status
 
 from backend.config import (
     AVIATION_STACK_API_KEY,
@@ -12,9 +12,11 @@ from backend.config import (
     TAVILY_API_KEY,
 )
 from backend.schemas.common import HealthResponse, SystemInfoResponse
+from backend.services.rate_limiter import api_rate_limiter
 
 router = APIRouter(
     tags=["System & Health"],
+    dependencies=[Depends(api_rate_limiter)],
 )
 
 
@@ -41,6 +43,8 @@ async def health_check():
             "human_in_the_loop",
             "mcp_tools",
             "langsmith_observability",
+            "jwt_authentication",
+            "router_rate_limiting",
             "fastapi_swagger",
         ],
         environment={

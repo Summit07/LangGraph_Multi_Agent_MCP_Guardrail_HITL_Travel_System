@@ -1,6 +1,6 @@
 import logging
 import traceback
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import JSONResponse
 
 from backend.schemas.common import ErrorResponse
@@ -10,17 +10,20 @@ from backend.schemas.travel import (
     TravelResponse,
     TravelThreadStateResponse,
 )
+from backend.services.auth_service import get_current_user
 from backend.services.graph import (
     get_thread_state,
     resume_travel_agent,
     run_travel_agent,
 )
+from backend.services.rate_limiter import api_rate_limiter
 
 logger = logging.getLogger("Travel Agent.routers.travel")
 
 router = APIRouter(
     prefix="/api/travel",
     tags=["Travel Planner"],
+    dependencies=[Depends(get_current_user), Depends(api_rate_limiter)],
 )
 
 
