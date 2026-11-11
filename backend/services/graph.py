@@ -457,7 +457,7 @@ Weather Results:
 {truncate_text(state.get('weather_results', ''), 900)}
 
 Budget Results:
-{truncate_text(state.get('budget_results', ''), 1200)}
+{truncate_text(state.get('budget_results', ''), 1200, preserve_tail=True)}
 
 Make the itinerary practical, budget-aware, and easy to follow.
 Create a clear draft that is ready for human review.
@@ -544,10 +544,10 @@ Weather:
 {truncate_text(state.get('weather_results', ''), 700)}
 
 Budget Analysis:
-{truncate_text(state.get('budget_results', ''), 800)}
+{truncate_text(state.get('budget_results', ''), 800, preserve_tail=True)}
 
 Draft Itinerary:
-{truncate_text(state.get('itinerary', ''), 3500)}
+{truncate_text(state.get('itinerary', ''), 3500, preserve_tail=True)}
 
 Format the final answer beautifully using these sections:
 1. Trip Summary

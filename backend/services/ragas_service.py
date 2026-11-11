@@ -245,8 +245,8 @@ def evaluate_single_plan(
     Evaluator LLM traces are streamed directly to LangSmith if tracing is enabled.
     """
     clean_query = query.strip()
-    clean_response = truncate_text(response, 3500)
-    clean_contexts = [truncate_text(c, 1200) for c in contexts if str(c).strip()][:4]
+    clean_response = truncate_text(response, 3500, preserve_tail=True)
+    clean_contexts = [truncate_text(c, 1200, preserve_tail=True) for c in contexts if str(c).strip()][:4]
     if not clean_contexts:
         clean_contexts = ["General travel specialist domain intelligence."]
 

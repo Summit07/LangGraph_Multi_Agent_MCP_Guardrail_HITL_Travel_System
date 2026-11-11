@@ -36,6 +36,7 @@ GROQ_FALLBACK_MODELS = [
     ).split(",")
     if m.strip()
 ]
+GROQ_TPM_LIMIT = int(os.getenv("GROQ_TPM_LIMIT", "8000"))
 DATABASE_URL = os.getenv("DATABASE_URL")
 TAVILY_API_KEY = os.getenv("TAVILY_API_KEY")
 AVIATION_STACK_API_KEY = (
