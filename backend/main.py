@@ -26,16 +26,9 @@ def _safe_asyncio_run(main, *, debug=None, loop_factory=None, **kwargs):
 asyncio.run = _safe_asyncio_run
 
 import uvicorn
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
 
-from backend.config import (
-    STATIC_DIR,
-    TEMPLATES_DIR,
-)
 from backend.routers import evaluation_router, health_router, tools_router, travel_router
 
 # Configure logging
@@ -62,10 +55,6 @@ openapi_tags = [
     {
         "name": "System & Health",
         "description": "System health checks, environment diagnostics, and architecture specifications.",
-    },
-    {
-        "name": "Frontend",
-        "description": "Web user interface and static asset serving.",
     },
 ]
 
@@ -98,25 +87,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Mount static files
-if STATIC_DIR.is_dir():
-    app.mount(
-        "/static",
-        StaticFiles(directory=str(STATIC_DIR)),
-        name="static",
-    )
-    logger.info("Mounted static files from %s", STATIC_DIR)
-else:
-    logger.warning("Static directory not found at %s", STATIC_DIR)
-
-# Configure Jinja2 templates
-templates: Jinja2Templates | None = None
-if TEMPLATES_DIR.is_dir():
-    templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
-    logger.info("Configured Jinja2 templates from %s", TEMPLATES_DIR)
-else:
-    logger.warning("Templates directory not found at %s", TEMPLATES_DIR)
-
 # Register API routers
 app.include_router(travel_router)
 app.include_router(tools_router)
@@ -124,28 +94,17 @@ app.include_router(evaluation_router)
 app.include_router(health_router)
 
 
-# Web frontend route
-@app.get("/", response_class=HTMLResponse, tags=["Frontend"], summary="Travel Agent Web Interface")
-async def home(request: Request):
-    """Renders the interactive Travel Agent AI travel planner web page."""
-    if templates and (TEMPLATES_DIR / "index.html").is_file():
-        return templates.TemplateResponse(
-            request=request,
-            name="index.html",
-            context={},
-        )
-    return HTMLResponse(
-        content=(
-            "<h1>Travel Agent AI API</h1>"
-            "<p>API is running. Visit <a href='/docs'>/docs</a> for Swagger documentation.</p>"
-        )
-    )
-
-
-@app.get("/favicon.ico", tags=["Frontend"], summary="Favicon")
-async def favicon():
-    """Favicon endpoint."""
-    return JSONResponse(content={})
+@app.get("/", tags=["System & Health"], summary="API Root")
+async def root():
+    """Root endpoint returning API metadata and documentation links."""
+    return {
+        "name": "Travel_Agent AI API",
+        "version": "2.0.0",
+        "status": "running",
+        "docs": "/docs",
+        "redoc": "/redoc",
+        "health": "/health",
+    }
 
 
 if __name__ == "__main__":

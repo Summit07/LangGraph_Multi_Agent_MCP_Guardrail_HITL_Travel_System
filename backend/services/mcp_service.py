@@ -62,7 +62,7 @@ def _build_mcp_client() -> MultiServerMCPClient:
 mcp_client = _build_mcp_client()
 
 
-def get_llm(model: str = "llama-3.3-70b-versatile") -> ChatGroq:
+def get_llm(model: str = "openai/gpt-oss-120b") -> ChatGroq:
     """Return a configured ChatGroq instance."""
     if not GROQ_API_KEY:
         raise ValueError(

@@ -15,6 +15,63 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
+      <head>
+        {/* Suppress unhandled rejections and warnings from third-party browser extensions (e.g. MetaMask inpage.js) */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `
+              (function() {
+                if (typeof window === 'undefined') return;
+                function isExtensionNoise(msg, stack, file) {
+                  var str = ((msg || '') + ' ' + (stack || '') + ' ' + (file || '')).toLowerCase();
+                  return str.indexOf('metamask') !== -1 ||
+                         str.indexOf('failed to connect to metamask') !== -1 ||
+                         str.indexOf('error restoring session') !== -1 ||
+                         str.indexOf('nkbihfbeogaeaoehlefnkodbefgpgknn') !== -1;
+                }
+
+                window.addEventListener('unhandledrejection', function(event) {
+                  var reason = event.reason;
+                  var msg = reason ? (reason.message || String(reason)) : '';
+                  var stack = reason ? (reason.stack || '') : '';
+                  if (isExtensionNoise(msg, stack, '')) {
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                  }
+                }, true);
+
+                window.addEventListener('error', function(event) {
+                  var msg = event.message || '';
+                  var file = event.filename || '';
+                  var stack = event.error ? (event.error.stack || '') : '';
+                  if (isExtensionNoise(msg, stack, file)) {
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                  }
+                }, true);
+
+                var origWarn = console.warn;
+                console.warn = function() {
+                  var joined = Array.prototype.slice.call(arguments).map(function(arg) {
+                    return arg ? (arg.message || arg.stack || String(arg)) : '';
+                  }).join(' ');
+                  if (isExtensionNoise(joined, '', '')) return;
+                  return origWarn.apply(console, arguments);
+                };
+
+                var origError = console.error;
+                console.error = function() {
+                  var joined = Array.prototype.slice.call(arguments).map(function(arg) {
+                    return arg ? (arg.message || arg.stack || String(arg)) : '';
+                  }).join(' ');
+                  if (isExtensionNoise(joined, '', '')) return;
+                  return origError.apply(console, arguments);
+                };
+              })();
+            `,
+          }}
+        />
+      </head>
       <body className="min-h-screen relative font-sans antialiased selection:bg-indigo-500 selection:text-white">
         <ThemeProvider
           attribute="class"

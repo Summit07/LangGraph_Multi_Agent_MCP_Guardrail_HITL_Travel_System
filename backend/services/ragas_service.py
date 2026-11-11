@@ -162,7 +162,7 @@ def _get_evaluator_llm() -> Any | None:
 
     try:
         groq_model = ChatGroq(
-            model="llama-3.3-70b-versatile",
+            model="openai/gpt-oss-120b",
             api_key=GROQ_API_KEY,
             temperature=0.0,
         )

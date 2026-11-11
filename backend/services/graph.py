@@ -41,7 +41,7 @@ logger = logging.getLogger("Travel_Agent.graph")
 # =========================
 # LLM helper
 # =========================
-def _get_llm(model: str = "llama-3.3-70b-versatile") -> ChatGroq:
+def _get_llm(model: str = "openai/gpt-oss-120b") -> ChatGroq:
     if not GROQ_API_KEY:
         raise ValueError("GROQ_API_KEY is missing. Please add it to your .env file.")
     return ChatGroq(model=model, api_key=GROQ_API_KEY)

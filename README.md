@@ -196,11 +196,11 @@ Travel_Agent AI includes deep, production-grade observability via [LangSmith](ht
 ```text
 Travel_Agent Planning Workflow (LangGraph)
 ├── Supervisor Agent (Guardrails & Dynamic Routing)
-│   ├── Input Guardrail Validation (LLM - llama-3.3-70b-versatile) [42ms, 230 tokens]
-│   └── Supervisor Dynamic Routing Classifier (LLM - llama-3.3-70b-versatile) [68ms, 395 tokens]
+│   ├── Input Guardrail Validation (LLM - openai/gpt-oss-120b) [42ms, 230 tokens]
+│   └── Supervisor Dynamic Routing Classifier (LLM - openai/gpt-oss-120b) [68ms, 395 tokens]
 ├── Flight Specialist Agent
 │   ├── AviationStack Query (MCP) [112ms]
-│   └── Flight Specialist Reasoning (LLM - llama-3.3-70b-versatile) [210ms, 680 tokens]
+│   └── Flight Specialist Reasoning (LLM - openai/gpt-oss-120b) [210ms, 680 tokens]
 ├── Hotel Specialist Agent
 │   └── Tavily Accommodation Search (MCP) [185ms]
 ├── Weather Specialist Agent
@@ -208,9 +208,9 @@ Travel_Agent Planning Workflow (LangGraph)
 │   ├── OpenWeather Current Weather (MCP) [90ms]
 │   └── OpenWeather 5-Day Forecast (MCP) [105ms]
 ├── Budget Analyst Agent
-│   └── Budget Feasibility Analysis (LLM - llama-3.3-70b-versatile) [195ms, 540 tokens]
+│   └── Budget Feasibility Analysis (LLM - openai/gpt-oss-120b) [195ms, 540 tokens]
 ├── Itinerary Specialist Agent
-│   └── Draft Itinerary Generation (LLM - llama-3.3-70b-versatile) [420ms, 1,450 tokens]
+│   └── Draft Itinerary Generation (LLM - openai/gpt-oss-120b) [420ms, 1,450 tokens]
 └── Human-in-the-Loop Interrupt [State: Awaiting User Approval]
 ```
 
@@ -392,7 +392,7 @@ Built with **Next.js 16** (App Router & Turbopack), **React 19**, **Tailwind CSS
 Built with **FastAPI 0.136**, **LangGraph 1.2.2**, **Python 3.10+ / 3.12**, and **Ragas 0.4.3**:
 
 1. **Input Guardrail & Dynamic Supervisor Routing**:
-   - The user query first enters `supervisor_node` powered by Groq `llama-3.3-70b-versatile`.
+   - The user query first enters `supervisor_node` powered by Groq `openai/gpt-oss-120b`.
    - Evaluates the query against safety criteria (guardrail against prompt injection, malicious instructions, or off-topic non-travel domains).
    - If blocked, execution routes to `guardrail_blocked_node`, returning a safe polite rejection and stopping further tool or LLM execution.
    - If allowed, extracts structured constraints (`TripConstraints`) and selects which specialist agent nodes must fire.
@@ -636,7 +636,7 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 | Variable | Required | Default | Description |
 | :--- | :---: | :---: | :--- |
-| `GROQ_API_KEY` | **Yes** | — | Groq API Key for running `llama-3.3-70b-versatile` across supervisor and agents. |
+| `GROQ_API_KEY` | **Yes** | — | Groq API Key for running `openai/gpt-oss-120b` across supervisor and agents. |
 | `DATABASE_URL` | No | `None` | PostgreSQL connection URL (e.g., `postgresql://user:pass@host:5432/db`). Uses in-memory `MemorySaver` if omitted. |
 | `TAVILY_API_KEY` | Recommended | `None` | Tavily API Key for live hotel search and neighborhood intelligence via Tavily MCP. |
 | `AVIATION_STACK_API_KEY` | Recommended | `None` | AviationStack API Key for flight, airline, and airport data via AviationStack MCP. |

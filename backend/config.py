@@ -68,9 +68,7 @@ if LANGSMITH_TRACING and LANGSMITH_API_KEY:
     os.environ["LANGCHAIN_ENDPOINT"] = LANGSMITH_ENDPOINT
     os.environ["LANGSMITH_ENDPOINT"] = LANGSMITH_ENDPOINT
 
-# Resource paths
-STATIC_DIR = PROJECT_ROOT / "static" if (PROJECT_ROOT / "static").is_dir() else BACKEND_DIR / "static"
-TEMPLATES_DIR = PROJECT_ROOT / "templates" if (PROJECT_ROOT / "templates").is_dir() else BACKEND_DIR / "templates"
+# MCP Server paths
 WEATHER_SERVER_PATH = (
     PROJECT_ROOT / "custom_weather_mcp_server.py"
     if (PROJECT_ROOT / "custom_weather_mcp_server.py").is_file()
