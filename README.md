@@ -100,10 +100,10 @@ flowchart TD
     end
 
     subgraph AgenticCore["LangGraph 1.2 Multi-Agent Core (StateGraph)"]
-        Supervisor["Supervisor Agent & Input Guardrail\n(Groq LLaMA 3.3 70B Versatile)"]
+        Supervisor["Supervisor Agent & Input Guardrail\n(Groq openai/gpt-oss-120b + Fallback)"]
         BlockedNode["Guardrail Blocked Node\n(Safe rejection response)"]
         FlightNode["Flight Specialist Agent\n(Airport & Airline Intelligence)"]
-        HotelNode["Hotel Specialist Agent\n(Accommodation & Neighborhoods)"]
+        HotelNode["Hotel Specialist Agent\n(Compact Tavily Hotel Summaries)"]
         WeatherNode["Weather Specialist Agent\n(Current Conditions & 5-Day Forecast)"]
         BudgetNode["Budget Analyst Agent\n(Expense Realism & Financial Guardrails)"]
         ItineraryNode["Itinerary Agent\n(Day-by-Day Draft Synthesizer)"]
@@ -122,6 +122,11 @@ flowchart TD
         ApproveRouter --> FinalNode --> EndNode
     end
 
+    subgraph LLMGuardrail["TPM Guardrail & LLM Service (llm_service.py)"]
+        TPMGuardrail["GuardedChatGroq & 8,000 TPM Guardrail\n(tiktoken Head+Tail Trim • 413/429 Model Fallback)"]
+        AgenticCore <--> TPMGuardrail
+    end
+
     subgraph MCPServers["Model Context Protocol (MCP) Integration Layer"]
         AviationMCP["AviationStack MCP\n(stdio via uvx)"]
         TavilyMCP["Tavily Search MCP\n(streamable_http)"]
@@ -134,13 +139,14 @@ flowchart TD
     end
 
     subgraph EvaluationSystem["Ragas 0.4.3 Quantitative Evaluation Engine"]
-        RagasEngine["Ragas Evaluator Service\n(LangchainLLMWrapper)"]
+        RagasEngine["Ragas Evaluator Service\n(GuardedChatGroq + Sequential RunConfig)"]
         MetricFaith["Faithfulness\n(RAG Context Groundedness)"]
         MetricAdhere["Constraint Adherence\n(User Budget/Duration/Style)"]
         MetricFeas["Itinerary Feasibility\n(Geographic & Pacing Realism)"]
         MetricGoal["Agent Goal Accuracy\n(Holistic Multi-Agent Completion)"]
 
         EvalRouter <--> RagasEngine
+        RagasEngine <--> TPMGuardrail
         RagasEngine --- MetricFaith
         RagasEngine --- MetricAdhere
         RagasEngine --- MetricFeas
@@ -241,7 +247,7 @@ Travel_Agent AI incorporates [Ragas](https://docs.ragas.io/) (Retrieval Augmente
 └──────────────────────────────────────┴──────────────────────────────────────┘
 ```
 
-> **Automatic LangSmith Trace Integration**: Because Ragas is built on LangChain, evaluators configured with `LangchainLLMWrapper` automatically forward their evaluator prompts, rationale, and score verdicts to LangSmith. Every evaluation run returns both a **numeric score (0.0 – 1.0)** and a direct **`langsmith_trace_url`** link to inspect the evaluator LLM reasoning.
+> **Automatic LangSmith Trace Integration & Rate-Limit Protection**: Because Ragas is built on LangChain, evaluators configured with `LangchainLLMWrapper(GuardedChatGroq(...))` automatically forward their evaluator prompts, rationale, and score verdicts to LangSmith while executing sequentially via `RunConfig(max_workers=1, max_retries=3, max_wait=60)` and enforcing the pre-flight 8,000 TPM context guardrail on every internal Ragas LLM call. Every evaluation run returns both a **numeric score (0.0 – 1.0)** and a direct **`langsmith_trace_url`** link to inspect the evaluator LLM reasoning.
 
 ### Configured Ragas Metrics
 
@@ -385,45 +391,55 @@ Built with **Next.js 16** (App Router & Turbopack), **React 19**, **Tailwind CSS
      - **Server Status**: Connectivity and live tool verification across all configured MCP servers.
      - **Ragas Evaluation**: Switch between running the standard multi-case benchmark suite (1, 2, or 3 scenarios) or evaluating custom query/plan pairs with visual score breakdown cards.
 
+7. **Browser Extension Noise Protection (`layout.tsx` & `ThemeProvider.tsx`)**:
+   - Includes a pre-hydration header guard and React lifecycle listener that intercepts third-party wallet/browser-extension unhandled rejections and console warnings (e.g., MetaMask `inpage.js` session errors) so Next.js dev logs and error overlays stay clean.
+
 ---
 
 ### Backend & Agentic Core Flow
 
-Built with **FastAPI 0.136**, **LangGraph 1.2.2**, **Python 3.10+ / 3.12**, and **Ragas 0.4.3**:
+Built strictly as a REST API service with **FastAPI 0.136**, **LangGraph 1.2.2**, **Python 3.10+ / 3.12**, and **Ragas 0.4.3** (all legacy Jinja2/HTML template serving removed; the Next.js app handles 100% of the UI while `GET /` returns clean API metadata):
 
 1. **Input Guardrail & Dynamic Supervisor Routing**:
-   - The user query first enters `supervisor_node` powered by Groq `openai/gpt-oss-120b`.
+   - The user query first enters `supervisor_node` powered by Groq (`GROQ_MODEL`, defaulting to `openai/gpt-oss-120b`).
    - Evaluates the query against safety criteria (guardrail against prompt injection, malicious instructions, or off-topic non-travel domains).
    - If blocked, execution routes to `guardrail_blocked_node`, returning a safe polite rejection and stopping further tool or LLM execution.
    - If allowed, extracts structured constraints (`TripConstraints`) and selects which specialist agent nodes must fire.
 
-2. **Model Context Protocol (MCP) Multi-Server Client**:
+2. **8,000 TPM Context Guardrail & Resilience (`backend/services/llm_service.py`)**:
+   - **Pre-Flight Token Budgeting (`apply_tpm_context_guardrail`)**: Uses offline `tiktoken` (`cl100k_base`) encoding (with conservative character-ratio fallback) to measure prompt tokens + `max_tokens` against `GROQ_TPM_LIMIT` (default `8000` on Groq's on-demand tier) before sending any request.
+   - **Context-Preserving Trimming**:
+     - If multi-turn conversation history exceeds the budget, oldest intermediate turns are dropped first (FIFO sliding window) while keeping `SystemMessage`s and the latest user request intact.
+     - If a single prompt still exceeds the budget, **`trim_text_to_tokens`** preserves both the **opening ~45%** (user query, constraints, task role) and **trailing ~55%** (output formatting schemas, human feedback, Ragas target sample), inserting a clean middle-trim marker instead of slicing off trailing instructions.
+   - **`GuardedChatGroq` Sync & Async Guard**: Subclasses `ChatGroq` overriding both `_generate` and `_agenerate`, passes `reasoning_effort="low"` on `openai/gpt-oss-*` models to avoid excess reasoning-token burn, retries with tighter compaction on HTTP `413`, and automatically falls back across `GROQ_FALLBACK_MODELS` (`llama-3.3-70b-versatile`, `llama-3.1-8b-instant`) on `413` or `429` TPM limits.
+   - **MCP Output Compaction**: [`format_tavily_hotels`](file:///home/summit/Music/LangGraph_Multi_Agent_MCP_Guardrail_HITL_Travel_System/backend/services/llm_service.py) strips massive HTML/JSON `raw_content` payloads into concise hotel bullets (`<= 2,000` chars), and specialist agents bound digests with `preserve_tail=True`.
+
+3. **Model Context Protocol (MCP) Multi-Server Client**:
    - Managed via `langchain-mcp-adapters` in `backend/services/mcp_service.py`.
    - **AviationStack MCP**: Subprocess execution via `uvx aviationstack-mcp` using `stdio` for airport listings, airline routes, and flight data.
    - **Tavily MCP**: HTTP streaming connection via `streamable_http` to `https://mcp.tavily.com/mcp` for accommodation recommendations and neighborhood intelligence.
    - **OpenWeather MCP**: Python subprocess running `openweather-mcp` via `stdio` for real-time temperature, conditions, and 5-day forecasts.
 
-3. **Specialist Agents**:
+4. **Specialist Agents**:
    - **Flight Agent**: Queries AviationStack tools to assess routing feasibility, nearby hubs, and carrier options.
-   - **Hotel Agent**: Queries Tavily MCP for hotel options, boutique stays, and neighborhood vibe.
-   - **Weather Agent**: Formulates queries to OpenWeather MCP and extracts meteorological conditions.
+   - **Hotel Agent**: Queries Tavily MCP and formats compact accommodation highlights via `format_tavily_hotels`.
+   - **Weather Agent**: Extracts the target destination and queries OpenWeather MCP for current conditions and forecasts.
    - **Budget Analyst**: Analyzes lodging, transit, food, and activity costs against the user's budget ceiling.
    - **Itinerary Agent**: Aggregates all specialist findings into a cohesive, structured draft travel itinerary.
 
-4. **Human-in-the-Loop Interrupt & Checkpointing**:
+5. **Human-in-the-Loop Interrupt & Checkpointing**:
    - LangGraph's `interrupt({"approval_request": ...})` suspends workflow execution right after the draft itinerary is generated.
    - State values are persisted to PostgreSQL (`PostgresSaver`) when `DATABASE_URL` is configured, or in-memory (`MemorySaver`) fallback.
    - When the user submits approval or revision feedback via `POST /api/travel/approve`, the checkpointer resumes graph execution using `Command(resume={"approved": ..., "feedback": ...})`.
    - **Final Polishing Agent**: Incorporates the user's revision notes or final polish instructions to synthesize a finalized itinerary.
 
-5. **Ragas Quantitative Evaluation Engine**:
+6. **Ragas Quantitative Evaluation Engine**:
    - Implemented in `backend/services/ragas_service.py` using `ragas==0.4.3`.
    - Four specialized metrics: `faithfulness`, `constraint_adherence`, `itinerary_feasibility`, and `agent_goal_accuracy`.
-   - Polyfills compatibility with `langchain-community 0.4.x` and LangChain 1.x models.
-   - Uses `LangchainLLMWrapper(ChatGroq(...))` ensuring all evaluator prompts, reasoning trees, and numeric decisions automatically stream to LangSmith.
+   - Executes sequentially with rate-limit retries (`RunConfig(max_workers=1, max_retries=3, max_wait=60)`) and routes evaluator calls through `LangchainLLMWrapper(GuardedChatGroq(...))` so every prompt honors the `8,000` TPM guardrail and streams automatically to LangSmith.
    - Surfaces evaluation via REST endpoints (`/api/evaluate`, `/api/evaluate/benchmark`, `/api/evaluate/metrics`) and CLI (`backend/evaluate_system.py`).
 
-6. **Concurrency & Python 3.12+ Async Compatibility**:
+7. **Concurrency & Python 3.12+ Async Compatibility**:
    - Includes `nest_asyncio.apply()` and a custom `_safe_asyncio_run` wrapper to resolve Python 3.12+ `loop_factory` conflicts between FastAPI, Uvicorn, and synchronous LangGraph nodes invoking asynchronous MCP client tools.
 
 ---
@@ -437,12 +453,12 @@ LangGraph_Multi_Agent_MCP_Guardrail_HITL_Travel_System/
 ├── .env.example                       # Root environment template for Docker Compose
 ├── .dockerignore                      # Global Docker ignore rules
 ├── .gitignore                         # Git exclusion rules
-├── backend/                           # FastAPI backend service
+├── backend/                           # FastAPI REST backend service
 │   ├── Dockerfile                     # Backend container image definition (Python 3.12 + uv/uvx)
 │   ├── .dockerignore                  # Backend Docker ignore rules
-│   ├── main.py                        # FastAPI application entry point, CORS & routing
+│   ├── main.py                        # FastAPI API entry point, CORS, Swagger & router registration
 │   ├── evaluate_system.py             # CLI runner for Ragas multi-agent benchmark & evaluation
-│   ├── config.py                      # Centralized configuration, paths & SSL certs
+│   ├── config.py                      # Centralized config, Groq model/TPM limits, DB & LangSmith settings
 │   ├── requirements.txt               # Backend Python dependencies (LangGraph, FastAPI, Ragas, MCP)
 │   ├── .env.example                   # Backend environment template
 │   ├── routers/                       # Modular FastAPI API routers
@@ -455,10 +471,11 @@ LangGraph_Multi_Agent_MCP_Guardrail_HITL_Travel_System/
 │   │   ├── tools.py                   # Schemas for weather, destination, hotels, flights
 │   │   ├── travel.py                  # Schemas for travel requests, responses, constraints
 │   │   └── evaluation.py              # Schemas for Ragas metrics, single plan eval & benchmarks
-│   └── services/                      # Agent graph and tool adapter implementations
+│   └── services/                      # Agent graph, guardrails, LLM & tool implementations
+│       ├── llm_service.py             # GuardedChatGroq, 8k TPM tiktoken guardrail, MCP compaction & fallback
 │       ├── graph.py                   # LangGraph StateGraph, nodes, edges & checkpointer
 │       ├── mcp_service.py             # MultiServerMCPClient & MCP tool bindings
-│       └── ragas_service.py           # Ragas metrics engine, benchmark cases & LangSmith bridge
+│       └── ragas_service.py           # Ragas metrics engine, RunConfig, benchmarks & LangSmith bridge
 └── frontend/                          # Next.js 16 web application
     ├── Dockerfile                     # Multi-stage standalone production container image
     ├── .dockerignore                  # Frontend Docker ignore rules
@@ -472,19 +489,19 @@ LangGraph_Multi_Agent_MCP_Guardrail_HITL_Travel_System/
     └── src/
         ├── app/                       # Next.js App Router
         │   ├── globals.css            # Custom CSS utilities & glassmorphism styles
-        │   ├── layout.tsx             # Root layout with ThemeProvider
+        │   ├── layout.tsx             # Root layout with ThemeProvider & browser-extension error guard
         │   └── page.tsx               # Main single-page interactive travel workspace
         ├── components/                # React UI components
         │   ├── Footer.tsx             # Footer with system status & metadata
         │   ├── HeroSection.tsx        # Hero banner with starter query chips
         │   ├── HitlReviewCard.tsx     # Human-in-the-Loop review card with confetti
-        │   ├── ItineraryViewer.tsx    # GFM Markdown renderer with tabbed views & export
+        │   ├── ItineraryViewer.tsx    # GFM Markdown renderer with tabs, export & Ragas score card
         │   ├── Navbar.tsx             # Navigation header with MCP Explorer & ThemeToggle
         │   ├── PlannerInput.tsx       # Prompt textarea with suggestion pills
-        │   ├── SupervisorTrace.tsx    # Visual agent graph trace & constraints pills
-        │   ├── ThemeProvider.tsx      # next-themes context provider wrapper
+        │   ├── SupervisorTrace.tsx    # Visual agent graph trace, constraint pills & LangSmith badge
+        │   ├── ThemeProvider.tsx      # next-themes context provider & extension error guard
         │   ├── ThemeToggle.tsx        # Dark/Light/System theme switch button
-        │   └── ToolsModal.tsx         # MCP tools testing modal
+        │   └── ToolsModal.tsx         # MCP tools & Ragas benchmark testing modal
         └── lib/                       # Frontend utilities
             ├── api.ts                 # Typed fetch client connecting to FastAPI
             └── types.ts               # Shared TypeScript interfaces
@@ -636,8 +653,12 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 | Variable | Required | Default | Description |
 | :--- | :---: | :---: | :--- |
-| `GROQ_API_KEY` | **Yes** | — | Groq API Key for running `openai/gpt-oss-120b` across supervisor and agents. |
+| `GROQ_API_KEY` | **Yes** | — | Groq API Key for running LLM inference across supervisor, specialists, and Ragas evaluators. |
+| `GROQ_MODEL` | No | `openai/gpt-oss-120b` | Primary Groq model used across the multi-agent pipeline and Ragas evaluators. |
+| `GROQ_FALLBACK_MODELS` | No | `llama-3.3-70b-versatile,llama-3.1-8b-instant` | Comma-separated fallback Groq models automatically used if the primary hits `413` or `429` TPM limits. |
+| `GROQ_TPM_LIMIT` | No | `8000` | Single-prompt TPM guardrail threshold (enforces head+tail context trimming via `tiktoken` before hitting Groq). |
 | `DATABASE_URL` | No | `None` | PostgreSQL connection URL (e.g., `postgresql://user:pass@host:5432/db`). Uses in-memory `MemorySaver` if omitted. |
+| `POSTGRES_PORT` | No | `5434` | Host-side published PostgreSQL port for Docker Compose (`localhost:5434` → container `5432`). |
 | `TAVILY_API_KEY` | Recommended | `None` | Tavily API Key for live hotel search and neighborhood intelligence via Tavily MCP. |
 | `AVIATION_STACK_API_KEY` | Recommended | `None` | AviationStack API Key for flight, airline, and airport data via AviationStack MCP. |
 | `OPENWEATHER_API_KEY` | Recommended | `None` | OpenWeather API Key for live weather conditions and 5-day forecasts. |
@@ -870,6 +891,7 @@ Returns metadata, target thresholds, and definitions for all active Ragas evalua
 
 ### Health & System Endpoints
 
+- `GET /`: Root JSON endpoint returning API name, version, running status, and links to `/docs`, `/redoc`, and `/health`.
 - `GET /health`: Returns service health, timestamp, active features, and configuration status for all external APIs.
 - `GET /api/info`: Returns architecture specifications, agent listings, and active MCP servers.
 
@@ -929,40 +951,41 @@ sequenceDiagram
     actor User as Traveler / Operator / CI Pipeline
     participant UI as Next.js 16 UI (ItineraryViewer / ToolsModal)
     participant API as FastAPI Backend (/api/evaluate)
-    participant Ragas as Ragas Evaluation Service (ragas_service.py)
-    participant LLM as Evaluator LLM (LangchainLLMWrapper)
+    participant Ragas as Ragas Service (RunConfig max_workers=1)
+    participant Guard as GuardedChatGroq (8k TPM Guardrail)
     participant Smith as LangSmith Observability Platform
 
     User->>UI: Clicks "Ragas Score" on Itinerary (or runs benchmark in modal)
     UI->>API: POST /api/evaluate {query, response, contexts, thread_id}
     API->>Ragas: evaluate_single_plan(query, response, contexts)
+    Note over Ragas,Guard: Pre-bounds response (3,500 chars) & contexts (1,200 chars, preserve_tail)
 
     rect rgb(245, 240, 255)
-        Note over Ragas,LLM: Evaluator Metric 1: RAG Faithfulness
-        Ragas->>LLM: _Faithfulness.evaluate() [Claims vs. Specialist Contexts]
-        LLM-->>Smith: Stream evaluator prompts, tokens & latency
-        LLM->>Ragas: Faithfulness score (0.0 - 1.0)
+        Note over Ragas,Guard: Metric 1: RAG Faithfulness (Pre-flight tiktoken trim <= 8,000 TPM)
+        Ragas->>Guard: _Faithfulness.evaluate() [Claims vs. Specialist Contexts]
+        Guard-->>Smith: Stream evaluator prompts, tokens & latency
+        Guard->>Ragas: Faithfulness score (0.0 - 1.0)
     end
 
     rect rgb(240, 248, 255)
-        Note over Ragas,LLM: Evaluator Metric 2: User Constraint Adherence
-        Ragas->>LLM: _AspectCritic(constraint_adherence).evaluate() [Budget, Duration, Style]
-        LLM-->>Smith: Stream evaluator prompts, tokens & latency
-        LLM->>Ragas: Constraint adherence score (0.0 - 1.0)
+        Note over Ragas,Guard: Metric 2: User Constraint Adherence
+        Ragas->>Guard: _AspectCritic(constraint_adherence).evaluate() [Budget, Duration, Style]
+        Guard-->>Smith: Stream evaluator prompts, tokens & latency
+        Guard->>Ragas: Constraint adherence score (0.0 - 1.0)
     end
 
     rect rgb(240, 255, 245)
-        Note over Ragas,LLM: Evaluator Metric 3: Itinerary Feasibility
-        Ragas->>LLM: _AspectCritic(itinerary_feasibility).evaluate() [Geographic Sequencing & Pacing]
-        LLM-->>Smith: Stream evaluator prompts, tokens & latency
-        LLM->>Ragas: Feasibility score (0.0 - 1.0)
+        Note over Ragas,Guard: Metric 3: Itinerary Feasibility
+        Ragas->>Guard: _AspectCritic(itinerary_feasibility).evaluate() [Geographic Sequencing & Pacing]
+        Guard-->>Smith: Stream evaluator prompts, tokens & latency
+        Guard->>Ragas: Feasibility score (0.0 - 1.0)
     end
 
     rect rgb(255, 250, 240)
-        Note over Ragas,LLM: Evaluator Metric 4: Multi-Agent Goal Accuracy
-        Ragas->>LLM: _AgentGoalAccuracyWithoutReference.evaluate() [Holistic Goal Fulfillment]
-        LLM-->>Smith: Stream evaluator prompts, tokens & latency
-        LLM->>Ragas: Goal accuracy score (0.0 - 1.0)
+        Note over Ragas,Guard: Metric 4: Multi-Agent Goal Accuracy
+        Ragas->>Guard: _AgentGoalAccuracyWithoutReference.evaluate() [Holistic Goal Fulfillment]
+        Guard-->>Smith: Stream evaluator prompts, tokens & latency
+        Guard->>Ragas: Goal accuracy score (0.0 - 1.0)
     end
 
     Smith-->>Ragas: Generates Run ID & returns LangSmith Trace URL
@@ -992,3 +1015,28 @@ Ensure the backend is running on `http://127.0.0.1:8000`. If running on a differ
 ```env
 NEXT_PUBLIC_API_URL=http://127.0.0.1:8000
 ```
+
+### 6. Docker Compose error: `ports are not available ... 0.0.0.0:5432: bind: address already in use`
+If a local PostgreSQL service or another container is already bound to port `5432` on your host, `docker-compose.yml` defaults the published host port to `5434` via `POSTGRES_PORT` while keeping internal Docker container communication on `postgres:5432`. You can customize the host port anytime in `.env`:
+```env
+POSTGRES_PORT=5434
+```
+
+### 7. Groq `413 Request too large` or `429 rate_limit_exceeded` (8,000 TPM Limit)
+Free-tier Groq `on_demand` models (such as `openai/gpt-oss-120b`) enforce an **8,000 TPM** cap. `backend/services/llm_service.py` enforces a pre-flight `tiktoken` guardrail that trims middle context while retaining instructions (`apply_tpm_context_guardrail`) and falls back through `GROQ_FALLBACK_MODELS` (`llama-3.3-70b-versatile,llama-3.1-8b-instant`). If you upgrade to a Dev Tier or use a higher-TPM model, adjust `GROQ_TPM_LIMIT` and `GROQ_MODEL` in `.env`.
+
+---
+
+## License
+
+This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.
+
+
+### 6. Docker Compose error: `ports are not available ... 0.0.0.0:5432: bind: address already in use`
+If a local PostgreSQL service or another container is already bound to port `5432` on your host, `docker-compose.yml` defaults the published host port to `5434` via `POSTGRES_PORT` while keeping internal Docker container communication on `postgres:5432`. You can customize the host port anytime in `.env`:
+```env
+POSTGRES_PORT=5434
+```
+
+### 7. Groq `413 Request too large` or `429 rate_limit_exceeded` (8,000 TPM Limit)
+Free-tier Groq `on_demand` models (such as `openai/gpt-oss-120b`) enforce an **8,000 TPM** cap. `backend/services/llm_service.py` enforces a pre-flight `tiktoken` guardrail that trims middle context while retaining instructions (`apply_tpm_context_guardrail`) and falls back through `GROQ_FALLBACK_MODELS` (`llama-3.3-70b-versatile,llama-3.1-8b-instant`). If you upgrade to a Dev Tier or use a higher-TPM model, adjust `GROQ_TPM_LIMIT` and `GROQ_MODEL` in `.env`.
