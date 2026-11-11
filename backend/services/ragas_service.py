@@ -29,13 +29,20 @@ except Exception:
     pass
 
 from datasets import Dataset
-from langchain_groq import ChatGroq
 from ragas import evaluate
+from ragas.run_config import RunConfig
 from ragas.llms import LangchainLLMWrapper
 from ragas.metrics import (
     _AgentGoalAccuracyWithoutReference,
     _AspectCritic,
     _Faithfulness,
+)
+
+# Run sequentially and retry automatically on rate limits
+run_config = RunConfig(
+    max_workers=1,
+    max_retries=3,
+    max_wait=60
 )
 
 from backend.config import (
@@ -52,6 +59,7 @@ from backend.schemas.evaluation import (
     MetricMetadata,
     MetricScore,
 )
+from backend.services.llm_service import build_groq_llm, truncate_text
 
 logger = logging.getLogger("tripmate.ragas")
 
@@ -161,11 +169,7 @@ def _get_evaluator_llm() -> Any | None:
         return None
 
     try:
-        groq_model = ChatGroq(
-            model="openai/gpt-oss-120b",
-            api_key=GROQ_API_KEY,
-            temperature=0.0,
-        )
+        groq_model = build_groq_llm(temperature=0.0, max_tokens=1024)
         return LangchainLLMWrapper(groq_model)
     except Exception as exc:
         logger.error("Failed to initialize Groq evaluator for Ragas: %s", exc)
@@ -241,8 +245,8 @@ def evaluate_single_plan(
     Evaluator LLM traces are streamed directly to LangSmith if tracing is enabled.
     """
     clean_query = query.strip()
-    clean_response = response.strip()
-    clean_contexts = [str(c).strip() for c in contexts if str(c).strip()]
+    clean_response = truncate_text(response, 3500)
+    clean_contexts = [truncate_text(c, 1200) for c in contexts if str(c).strip()][:4]
     if not clean_contexts:
         clean_contexts = ["General travel specialist domain intelligence."]
 
@@ -273,6 +277,7 @@ def evaluate_single_plan(
                 llm=evaluator_llm,
                 show_progress=False,
                 raise_exceptions=False,
+                run_config=run_config
             )
 
             run_id = str(getattr(eval_result, "run_id", "")) or None

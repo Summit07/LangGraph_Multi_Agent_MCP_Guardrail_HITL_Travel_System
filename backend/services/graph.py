@@ -22,11 +22,17 @@ from langchain_core.tracers.context import collect_runs
 from langsmith import traceable
 
 from backend.config import (
-    GROQ_API_KEY,
     LANGSMITH_API_KEY,
     LANGSMITH_TRACING,
     get_formatted_database_url,
     get_langsmith_run_url,
+)
+from backend.services.llm_service import (
+    build_groq_llm,
+    extract_mcp_text,
+    format_tavily_hotels,
+    invoke_groq_messages,
+    truncate_text,
 )
 from backend.services.mcp_service import (
     aviation_mcp_call,
@@ -41,10 +47,8 @@ logger = logging.getLogger("Travel_Agent.graph")
 # =========================
 # LLM helper
 # =========================
-def _get_llm(model: str = "openai/gpt-oss-120b") -> ChatGroq:
-    if not GROQ_API_KEY:
-        raise ValueError("GROQ_API_KEY is missing. Please add it to your .env file.")
-    return ChatGroq(model=model, api_key=GROQ_API_KEY)
+def _get_llm(model: str | None = None, max_tokens: int | None = None) -> ChatGroq:
+    return build_groq_llm(model=model, max_tokens=max_tokens)
 
 
 # =========================
@@ -99,14 +103,13 @@ AGENT_ORDER = [
 
 @traceable(name="LLM Text Generation", run_type="llm")
 def _llm_text(system_prompt: str, user_prompt: str, run_name: str | None = None) -> str:
-    llm = _get_llm()
-    config = {"run_name": run_name} if run_name else None
-    response = llm.invoke(
+    response = invoke_groq_messages(
         [
             SystemMessage(content=system_prompt),
             HumanMessage(content=user_prompt),
         ],
-        config=config,
+        max_tokens=450,
+        run_name=run_name,
     )
     return str(response.content)
 
@@ -308,7 +311,6 @@ Return concise travel guidance.
 @traceable(name="Flight Specialist Agent", run_type="chain", tags=["flight-agent", "specialist"])
 def flight_agent(state: TravelState):
     query = state["user_query"]
-    llm = _get_llm()
 
     try:
         airports = asyncio.run(aviation_mcp_call("list_airports"))
@@ -316,16 +318,17 @@ def flight_agent(state: TravelState):
 
         prompt = FLIGHT_AGENT_PROMPT.format(
             query=query,
-            airport_data=str(airports)[:3000],
-            airline_data=str(airlines)[:3000],
+            airport_data=truncate_text(extract_mcp_text(airports), 1200),
+            airline_data=truncate_text(extract_mcp_text(airlines), 1200),
         )
 
-        response = llm.invoke(
+        response = invoke_groq_messages(
             [
                 SystemMessage(content="You are an expert travel flight planner."),
                 HumanMessage(content=prompt),
             ],
-            config={"run_name": "Flight Specialist Reasoning"},
+            max_tokens=800,
+            run_name="Flight Specialist Reasoning",
         )
         flight_data = response.content
     except Exception as exc:
@@ -343,7 +346,10 @@ def hotel_agent(state: TravelState):
     query = f"Best hotels for {state['user_query']}"
 
     try:
-        hotel_results = asyncio.run(tavily_mcp_search(query))
+        raw_hotels = asyncio.run(tavily_mcp_search(query))
+        hotel_results = format_tavily_hotels(raw_hotels, max_items=5, max_chars=2000)
+        if not hotel_results:
+            hotel_results = "No hotel search results returned; provide neighborhood guidance."
     except Exception as exc:
         logger.warning("Hotel MCP error: %s", exc)
         hotel_results = (
@@ -368,13 +374,9 @@ def weather_agent(state: TravelState):
         weather_data = asyncio.run(weather_mcp_search(city))
         forecast_data = asyncio.run(forecast_mcp_search(city))
 
-        weather_results = f"""
-Current Weather:
-{weather_data}
-
-Forecast:
-{forecast_data}
-"""
+        weather_text = truncate_text(extract_mcp_text(weather_data), 800)
+        forecast_text = truncate_text(extract_mcp_text(forecast_data), 1200)
+        weather_results = f"Current Weather:\n{weather_text}\n\nForecast:\n{forecast_text}"
     except Exception as exc:
         logger.warning("Weather MCP error: %s", exc)
         weather_results = (
@@ -402,15 +404,15 @@ Trip Constraints:
 {state.get('trip_constraints', {})}
 
 Flight Results:
-{state.get('flight_results', '')}
+{truncate_text(state.get('flight_results', ''), 1200)}
 
 Hotel Results:
-{state.get('hotel_results', '')}
+{truncate_text(state.get('hotel_results', ''), 1500)}
 
 Weather Results:
-{state.get('weather_results', '')}
+{truncate_text(state.get('weather_results', ''), 1000)}
 
-Return:
+Return concise structured analysis:
 1. Estimated cost categories
 2. Budget risk areas
 3. Money-saving suggestions
@@ -418,13 +420,13 @@ Return:
 
 If exact live prices are unavailable, clearly label estimates as approximate.
 """
-    llm = _get_llm()
-    response = llm.invoke(
+    response = invoke_groq_messages(
         [
             SystemMessage(content="You are a practical travel budget analyst."),
             HumanMessage(content=prompt),
         ],
-        config={"run_name": "Budget Feasibility Analysis"},
+        max_tokens=850,
+        run_name="Budget Feasibility Analysis",
     )
 
     return {
@@ -446,27 +448,27 @@ Trip Constraints:
 {state.get('trip_constraints', {})}
 
 Flight Results:
-{state.get('flight_results', '')}
+{truncate_text(state.get('flight_results', ''), 1200)}
 
 Hotel Results:
-{state.get('hotel_results', '')}
+{truncate_text(state.get('hotel_results', ''), 1500)}
 
 Weather Results:
-{state.get('weather_results', '')}
+{truncate_text(state.get('weather_results', ''), 900)}
 
 Budget Results:
-{state.get('budget_results', '')}
+{truncate_text(state.get('budget_results', ''), 1200)}
 
 Make the itinerary practical, budget-aware, and easy to follow.
 Create a clear draft that is ready for human review.
 """
-    llm = _get_llm()
-    response = llm.invoke(
+    response = invoke_groq_messages(
         [
             SystemMessage(content="You are an expert travel planner."),
             HumanMessage(content=prompt),
         ],
-        config={"run_name": "Draft Itinerary Generation"},
+        max_tokens=1500,
+        run_name="Draft Itinerary Generation",
     )
 
     approval_request = (
@@ -533,19 +535,19 @@ Supervisor Constraints:
 {state.get('trip_constraints', {})}
 
 Flights:
-{state.get('flight_results', '')}
+{truncate_text(state.get('flight_results', ''), 800)}
 
 Hotels:
-{state.get('hotel_results', '')}
+{truncate_text(state.get('hotel_results', ''), 1000)}
 
 Weather:
-{state.get('weather_results', '')}
+{truncate_text(state.get('weather_results', ''), 700)}
 
 Budget Analysis:
-{state.get('budget_results', '')}
+{truncate_text(state.get('budget_results', ''), 800)}
 
 Draft Itinerary:
-{state.get('itinerary', '')}
+{truncate_text(state.get('itinerary', ''), 3500)}
 
 Format the final answer beautifully using these sections:
 1. Trip Summary
@@ -563,22 +565,16 @@ Important:
 - Keep the response useful for real travel planning.
 - Incorporate the human feedback when revision was requested.
 """
-    llm = _get_llm()
-    response = llm.invoke(
+    response = invoke_groq_messages(
         [
             SystemMessage(
                 content="You are a professional AI travel booking assistant."
             ),
             HumanMessage(content=final_prompt),
         ],
-        config={"run_name": "Final Travel Plan Synthesis"},
+        max_tokens=1800,
+        run_name="Final Travel Plan Synthesis",
     )
-
-    return {
-        "final_response": response.content,
-        "messages": [response],
-        "llm_calls": state.get("llm_calls", 0) + 1,
-    }
 
     return {
         "final_response": response.content,
@@ -760,6 +756,27 @@ def _serialize_result(
     }
 
 
+def _invoke_graph_with_trace(
+    graph_input: Any,
+    config: dict[str, Any],
+) -> tuple[dict[str, Any], str | None, str | None]:
+    """Execute travel_graph and capture LangSmith trace metadata when tracing is active."""
+    if not (LANGSMITH_TRACING and LANGSMITH_API_KEY):
+        return travel_graph.invoke(graph_input, config=config), None, None
+
+    with collect_runs() as cb:
+        result = travel_graph.invoke(graph_input, config=config)
+        trace_id = None
+        trace_url = None
+        try:
+            if cb.traced_runs:
+                trace_id = str(cb.traced_runs[0].id)
+                trace_url = get_langsmith_run_url(trace_id)
+        except Exception as trace_exc:
+            logger.warning("LangSmith trace capture warning: %s", trace_exc)
+        return result, trace_id, trace_url
+
+
 def run_travel_agent(user_input: str, thread_id: str | None = None) -> dict[str, Any]:
     """Start or continue a travel-planning thread and pause at human approval."""
     if not thread_id:
@@ -796,23 +813,7 @@ def run_travel_agent(user_input: str, thread_id: str | None = None) -> dict[str,
         "llm_calls": 0,
     }
 
-    trace_id = None
-    trace_url = None
-
-    if LANGSMITH_TRACING and LANGSMITH_API_KEY:
-        try:
-            with collect_runs() as cb:
-                result = travel_graph.invoke(initial_state, config=config)
-                if cb.traced_runs:
-                    run = cb.traced_runs[0]
-                    trace_id = str(run.id)
-                    trace_url = get_langsmith_run_url(trace_id)
-        except Exception as trace_exc:
-            logger.warning("LangSmith trace capture warning: %s", trace_exc)
-            result = travel_graph.invoke(initial_state, config=config)
-    else:
-        result = travel_graph.invoke(initial_state, config=config)
-
+    result, trace_id, trace_url = _invoke_graph_with_trace(initial_state, config)
     return _serialize_result(result, thread_id, trace_id=trace_id, trace_url=trace_url)
 
 
@@ -844,23 +845,7 @@ def resume_travel_agent(
         }
     )
 
-    trace_id = None
-    trace_url = None
-
-    if LANGSMITH_TRACING and LANGSMITH_API_KEY:
-        try:
-            with collect_runs() as cb:
-                result = travel_graph.invoke(resume_command, config=config)
-                if cb.traced_runs:
-                    run = cb.traced_runs[0]
-                    trace_id = str(run.id)
-                    trace_url = get_langsmith_run_url(trace_id)
-        except Exception as trace_exc:
-            logger.warning("LangSmith trace capture warning: %s", trace_exc)
-            result = travel_graph.invoke(resume_command, config=config)
-    else:
-        result = travel_graph.invoke(resume_command, config=config)
-
+    result, trace_id, trace_url = _invoke_graph_with_trace(resume_command, config)
     return _serialize_result(result, thread_id, trace_id=trace_id, trace_url=trace_url)
 
 

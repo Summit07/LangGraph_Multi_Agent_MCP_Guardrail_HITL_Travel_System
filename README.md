@@ -541,7 +541,7 @@ Services will be immediately accessible at:
 - **FastAPI Backend**: [http://localhost:8000](http://localhost:8000)
 - **Interactive Swagger Docs**: [http://localhost:8000/docs](http://localhost:8000/docs)
 - **ReDoc Documentation**: [http://localhost:8000/redoc](http://localhost:8000/redoc)
-- **PostgreSQL Database**: `localhost:5432` (database: `Travel_Agent`, user: `postgres`, password: `postgres`)
+- **PostgreSQL Database**: `localhost:5434` (configurable via `POSTGRES_PORT`; database: `Travel_Agent`, user: `postgres`, password: `postgres`)
 
 Useful Docker Compose commands:
 ```bash

@@ -4,17 +4,18 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from langchain_core.messages import HumanMessage
 from langchain_groq import ChatGroq
 from langchain_mcp_adapters.client import MultiServerMCPClient
 from langsmith import traceable
 
 from backend.config import (
     AVIATION_STACK_API_KEY,
-    GROQ_API_KEY,
     OPENWEATHER_API_KEY,
     TAVILY_API_KEY,
     WEATHER_SERVER_PATH,
 )
+from backend.services.llm_service import build_groq_llm, invoke_groq_messages
 
 UVX_COMMAND = shutil.which("uvx") or "uvx"
 
@@ -62,13 +63,9 @@ def _build_mcp_client() -> MultiServerMCPClient:
 mcp_client = _build_mcp_client()
 
 
-def get_llm(model: str = "openai/gpt-oss-120b") -> ChatGroq:
+def get_llm(model: str | None = None, max_tokens: int | None = None) -> ChatGroq:
     """Return a configured ChatGroq instance."""
-    if not GROQ_API_KEY:
-        raise ValueError(
-            "GROQ_API_KEY is not set. Please add it to your .env file."
-        )
-    return ChatGroq(model=model, api_key=GROQ_API_KEY)
+    return build_groq_llm(model=model, max_tokens=max_tokens)
 
 
 async def get_server_tool(server_name: str, tool_name: str):
@@ -132,7 +129,6 @@ async def forecast_mcp_search(city: str) -> Any:
 @traceable(name="Extract Destination (LLM)", run_type="llm", tags=["llm", "nlp", "destination"])
 def extract_destination(query: str, llm_instance: ChatGroq | None = None) -> str:
     """Extract destination city/country from user travel query."""
-    llm = llm_instance or get_llm()
     prompt = f"""
 Extract only the destination city or country from the travel request.
 
@@ -142,7 +138,14 @@ Travel request:
 Return only the destination name.
 Do not add any explanation.
 """
-    response = llm.invoke(prompt)
+    if llm_instance is not None:
+        response = llm_instance.invoke(prompt)
+    else:
+        response = invoke_groq_messages(
+            [HumanMessage(content=prompt)],
+            max_tokens=100,
+            run_name="Extract Destination (LLM)",
+        )
     destination = str(response.content).strip()
     if not destination:
         raise ValueError("The destination could not be extracted.")

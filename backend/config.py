@@ -27,6 +27,15 @@ os.environ["REQUESTS_CA_BUNDLE"] = certifi.where()
 
 # Environment variables
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
+GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+GROQ_FALLBACK_MODELS = [
+    m.strip()
+    for m in os.getenv(
+        "GROQ_FALLBACK_MODELS",
+        "llama-3.3-70b-versatile,llama-3.1-8b-instant",
+    ).split(",")
+    if m.strip()
+]
 DATABASE_URL = os.getenv("DATABASE_URL")
 TAVILY_API_KEY = os.getenv("TAVILY_API_KEY")
 AVIATION_STACK_API_KEY = (
