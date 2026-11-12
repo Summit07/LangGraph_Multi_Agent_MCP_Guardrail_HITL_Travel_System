@@ -9,8 +9,9 @@
 [![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python)](https://python.org/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-3.4-38B2AC?logo=tailwind-css)](https://tailwindcss.com/)
 [![MCP](https://img.shields.io/badge/Model_Context_Protocol-1.28-7C3AED)](https://modelcontextprotocol.io/)
+[![Auth](https://img.shields.io/badge/JWT_Auth-Router_Rate_Limited-10B981?logo=jsonwebtokens)](https://jwt.io/)
 
-A production-ready, full-stack multi-agent travel planning system built with **LangGraph**, **FastAPI**, and **Next.js 16**. It leverages **Model Context Protocol (MCP)** domain adapters, an intelligent **Supervisor Agent with Input Guardrails**, interactive **Human-in-the-Loop (HITL)** approval workflows, **LangSmith Observability** for real-time end-to-end tracing of all LLM calls, and **Ragas Quantitative Evaluation** for numeric scoring of faithfulness, constraint adherence, feasibility, and agent goal accuracy.
+A production-ready, full-stack multi-agent travel planning system built with **LangGraph**, **FastAPI**, and **Next.js 16**. It features **JWT Signup/Login Authentication** with **Router-Level Rate Limiting** (`5 req/min` on auth routes, `100 req/min` on all other routes), **Model Context Protocol (MCP)** domain adapters, an **8,000 TPM Context-Length Guardrail**, an intelligent **Supervisor Agent with Input Guardrails**, interactive **Human-in-the-Loop (HITL)** approval workflows, **LangSmith Observability**, and **Ragas Quantitative Evaluation**.
 
 ---
 
@@ -30,6 +31,7 @@ A production-ready, full-stack multi-agent travel planning system built with **L
   - [Option B: Local Manual Setup](#option-b-local-manual-setup)
 - [Environment Variables](#environment-variables)
 - [API Reference](#api-reference)
+  - [Authentication Endpoints](#authentication-endpoints)
   - [Travel Planner Endpoints](#travel-planner-endpoints)
   - [Ragas Evaluation Endpoints](#ragas-evaluation-endpoints)
   - [MCP & Specialist Tool Endpoints](#mcp--specialist-tool-endpoints)
@@ -44,20 +46,21 @@ A production-ready, full-stack multi-agent travel planning system built with **L
 
 ## Overview
 
-Travel_Agent AI coordinates a network of specialized AI agents to handle every phase of trip planning. Instead of relying on a single monolithic prompt, tasks are dynamically delegated to domain experts:
+Travel_Agent AI coordinates a network of specialized AI agents to handle every phase of trip planning behind a secure authenticated workspace:
 
-1. **Input Guardrail**: Evaluates user prompts to block off-topic or malicious input before invoking downstream tools.
-2. **Supervisor Agent**: Extracts structured trip parameters (destination, origin, duration, budget, travel style, preferences) and routes execution only to the necessary agents.
-3. **Specialist Agents**:
+1. **JWT Authentication & Router Rate Limiting**: Enforces mandatory signup/login (`PyJWT` + salted `scrypt` password hashing) before users can plan trips, chat, or invoke MCP/Ragas endpoints, backed by router-level sliding-window rate limits (`5 req/min` for `/api/auth/*`, `100 req/min` for all other routes).
+2. **Input Guardrail & 8,000 TPM Context Guardrail**: Evaluates user prompts to block off-topic or malicious input before invoking downstream tools, while `GuardedChatGroq` trims oversized context length using `tiktoken` (`head + tail` preservation) to stay within Groq TPM budgets.
+3. **Supervisor Agent**: Extracts structured trip parameters (destination, origin, duration, budget, travel style, preferences) and routes execution only to the necessary agents.
+4. **Specialist Agents**:
    - **Flight Agent**: Interacts with the **AviationStack MCP** server to analyze airports, airlines, and route feasibility.
-   - **Hotel Agent**: Utilizes **Tavily Search MCP** to retrieve real-time accommodation suggestions and neighborhoods.
+   - **Hotel Agent**: Utilizes **Tavily Search MCP** with structured compaction to retrieve concise accommodation suggestions and neighborhoods.
    - **Weather Agent**: Gathers live weather conditions and 5-day forecasts via the **OpenWeather MCP** server.
    - **Budget Analyst**: Evaluates expense realism, identifies financial risk areas, and suggests money-saving adjustments.
    - **Itinerary Agent**: Compiles findings into an integrated, day-by-day travel plan draft.
-4. **Human-in-the-Loop (HITL)**: Pauses execution via LangGraph interrupts, giving users full control to approve the draft or submit revisions before finalization.
-5. **Final Polishing Agent**: Incorporates human feedback or polish instructions to create a publication-ready travel plan.
-6. **LangSmith Observability**: Transparently streams execution runs, token usage, latency, and step-by-step reasoning trees directly to LangSmith with deep links provided in the UI.
-7. **Ragas Quantitative Evaluation**: Runs numeric scoring (0.0 to 1.0) assessing RAG faithfulness to specialist MCP context, user constraint satisfaction, itinerary feasibility, and multi-agent goal achievement. Ragas evaluator traces stream automatically to LangSmith.
+5. **Human-in-the-Loop (HITL)**: Pauses execution via LangGraph interrupts, giving users full control to approve the draft or submit revisions before finalization.
+6. **Final Polishing Agent**: Incorporates human feedback or polish instructions to create a publication-ready travel plan.
+7. **LangSmith Observability**: Transparently streams execution runs, token usage, latency, and step-by-step reasoning trees directly to LangSmith with deep links provided in the UI.
+8. **Ragas Quantitative Evaluation**: Runs numeric scoring (0.0 to 1.0) assessing RAG faithfulness to specialist MCP context, user constraint satisfaction, itinerary feasibility, and multi-agent goal achievement. Ragas evaluator traces stream automatically to LangSmith.
 
 ---
 
@@ -67,7 +70,8 @@ Travel_Agent AI coordinates a network of specialized AI agents to handle every p
 flowchart TD
     subgraph ClientLayer["Frontend Client Layer (Next.js 16 + React 19 + Tailwind CSS)"]
         Browser["User Browser / Traveler"]
-        Navbar["Navbar Component\n(Live Backend Ping • ThemeToggle • MCP Modal Trigger)"]
+        Navbar["Navbar Component\n(Live Backend Ping • User Badge & Logout • ThemeToggle)"]
+        AuthGate["AuthGate Component\n(JWT Sign In / Sign Up Gate — Blocks Unauthenticated Access)"]
         PlannerInput["PlannerInput Component\n(Natural Language Prompt • Starter Chips)"]
         SupervisorTrace["SupervisorTrace Component\n(Guardrail Badge • Constraint Chips • LangSmith Pill)"]
         HITLCard["HitlReviewCard Component\n(Approval & Revision Form • Confetti Celebration)"]
@@ -75,21 +79,24 @@ flowchart TD
         ToolsModal["ToolsModal Component\n(MCP Explorer • Ragas System Benchmark Tab)"]
 
         Browser --> Navbar
-        Browser --> PlannerInput
+        Browser --> AuthGate
+        AuthGate -- "Authenticated (Bearer JWT)" --> PlannerInput
         PlannerInput --> SupervisorTrace
         SupervisorTrace --> HITLCard
         HITLCard --> ItineraryViewer
-        Navbar -. Open .- ToolsModal
+        Navbar -. "Open (Authenticated Only)" .- ToolsModal
     end
 
     subgraph APILayer["FastAPI 0.136 REST Layer (Port 8000)"]
-        TravelRouter["POST /api/travel\n(Workflow Initiation)"]
-        ApproveRouter["POST /api/travel/approve\n(HITL Workflow Resumption)"]
-        StateRouter["GET /api/travel/state/{thread_id}\n(Inspect Checkpoint Values)"]
-        EvalRouter["POST /api/evaluate & /benchmark\n(Ragas Quality Scoring)"]
-        ToolsRouter["POST /api/tools/*\n(Direct MCP Specialist Endpoints)"]
-        HealthRouter["GET /health & /api/info\n(System Diagnostics & Architecture)"]
+        AuthRouter["POST /api/auth/signup, /login & GET /me\n(JWT Issue/Verify • 5 req/min Limit)"]
+        TravelRouter["POST /api/travel\n(Workflow Initiation • JWT • 100 req/min)"]
+        ApproveRouter["POST /api/travel/approve\n(HITL Resumption • JWT • 100 req/min)"]
+        StateRouter["GET /api/travel/state/{thread_id}\n(Checkpoint Inspection • JWT • 100 req/min)"]
+        EvalRouter["POST /api/evaluate & /benchmark\n(Ragas Scoring • JWT • 100 req/min)"]
+        ToolsRouter["POST /api/tools/*\n(Direct MCP Endpoints • JWT • 100 req/min)"]
+        HealthRouter["GET /health & /api/info\n(Public Diagnostics • 100 req/min)"]
 
+        AuthGate --> AuthRouter
         PlannerInput --> TravelRouter
         HITLCard --> ApproveRouter
         SupervisorTrace -. Read State .- StateRouter
@@ -153,12 +160,14 @@ flowchart TD
         RagasEngine --- MetricGoal
     end
 
-    subgraph PersistenceLayer["State Persistence & Checkpointing"]
-        PostgresCheckpointer[("PostgreSQL Database\nPostgresSaver")]
-        MemoryCheckpointer[("In-Memory Store\nMemorySaver (Automatic Fallback)")]
+    subgraph PersistenceLayer["State Persistence, Users & Checkpointing"]
+        PostgresCheckpointer[("PostgreSQL Database\nPostgresSaver & users Table")]
+        MemoryCheckpointer[("Fallback Stores\nMemorySaver & .users_store.json")]
 
         AgenticCore -. Checkpoint .- PostgresCheckpointer
         AgenticCore -. Fallback .- MemoryCheckpointer
+        AuthRouter -. Users .- PostgresCheckpointer
+        AuthRouter -. Fallback .- MemoryCheckpointer
     end
 
     subgraph ObservabilityLayer["LangSmith Observability & Telemetry"]
@@ -326,12 +335,17 @@ Built with **Next.js 16** (App Router & Turbopack), **React 19**, **Tailwind CSS
        │
        ▼
 ┌──────────────────┐
-│  Navbar & Theme  │─── Polling /health Heartbeat ───► [FastAPI Port 8000]
+│  Navbar & Theme  │─── Polling /health Heartbeat ───► [FastAPI Port 8000 (100 req/min)]
 └────────┬─────────┘
-         │
+         │ (If Unauthenticated: Blocks Planner, Chat, Tools & Ragas)
          ▼
 ┌──────────────────┐
-│  PlannerInput    │─── Natural Language Prompt ─────► POST /api/travel
+│     AuthGate     │─── Sign In / Create Account ────► POST /api/auth/login|signup (5 req/min)
+└────────┬─────────┘    └── Receives Bearer JWT Token + Validates GET /api/auth/me
+         │ (Authenticated Session)
+         ▼
+┌──────────────────┐
+│  PlannerInput    │─── Natural Language Prompt ─────► POST /api/travel (JWT • 100 req/min)
 └────────┬─────────┘
          │
          ▼
@@ -341,7 +355,7 @@ Built with **Next.js 16** (App Router & Turbopack), **React 19**, **Tailwind CSS
          │
          ▼ (If requires_approval: true)
 ┌──────────────────┐
-│  HitlReviewCard  │─── User Feedback / Approval ────► POST /api/travel/approve
+│  HitlReviewCard  │─── User Feedback / Approval ────► POST /api/travel/approve (JWT • 100 req/min)
 └────────┬─────────┘    └── Confetti Celebration on Approval
          │
          ▼
@@ -351,39 +365,43 @@ Built with **Next.js 16** (App Router & Turbopack), **React 19**, **Tailwind CSS
          │
          ▼
 ┌──────────────────┐
-│ Ragas Score Card │─── One-Click Evaluation ────────► POST /api/evaluate
+│ Ragas Score Card │─── One-Click Evaluation ────────► POST /api/evaluate (JWT • 100 req/min)
 └──────────────────┘    └── 4 Numeric Metric Progress Bars + LangSmith Trace URL
 ```
 
-1. **Navigation & Global Controls (`Navbar.tsx` & `ThemeToggle.tsx`)**:
+1. **JWT Login & Signup Gate (`AuthGate.tsx` & `lib/api.ts`)**:
+   - **Strict Access Gate**: Without a valid authenticated session, visitors only see the header, sign-in/sign-up screen (`AuthGate`), and footer — trip planning, HITL approval chat, MCP tool execution, and Ragas evaluation are blocked until logged in.
+   - **Session Lifecycle & Security**: Exchanges credentials via `POST /api/auth/signup` or `POST /api/auth/login`, stores the JWT and user profile in `localStorage`, verifies client-side JWT `exp` claims and `GET /api/auth/me` on mount, automatically attaches `Authorization: Bearer <token>` on protected calls, signs out automatically on `401 Unauthorized`, surfaces `429 Retry-After` feedback cleanly, and isolates saved conversation thread IDs per user (`travel_agent_thread_id_${user.id}`).
+
+2. **Navigation & Global Controls (`Navbar.tsx` & `ThemeToggle.tsx`)**:
    - **Live Backend Heartbeat Pill**: Performs periodic 30-second health pings against `GET /health` to display live connectivity status (`FastAPI Live` with pulsing green dot, `FastAPI Offline` in red, or `Connecting...` in amber).
-   - **MCP Tools & Ragas Explorer Trigger**: Opens the modal dialog to test individual backend tools or run benchmark evaluations.
+   - **Authenticated User Badge & Logout**: Displays the signed-in user's display name/email and Logout action, and shows the **MCP Tools & Ragas Explorer** trigger only when authenticated.
    - **Interactive API Documentation Shortcut**: Direct link to the backend's interactive Swagger OpenAPI UI (`/docs`).
    - **Flicker-Free Theming**: System-aware Dark, Light, and System themes powered by `next-themes`.
 
-2. **Query Intake & Starter Chips (`HeroSection.tsx` & `PlannerInput.tsx`)**:
+3. **Query Intake & Starter Chips (`HeroSection.tsx` & `PlannerInput.tsx`)**:
    - Expressive hero banner with pre-crafted starter query chips (e.g., *"3 days in Rome under $800"*, *"5-day Kyoto & Osaka cultural tour"*, *"Bali family resort getaway"*).
    - Multi-line conversational prompt textarea with keyboard submission (`Enter` to submit, `Shift+Enter` for newline).
    - Automatically disables new submissions while an active workflow is paused at the Human-in-the-Loop review gate to prevent out-of-order state overwrites.
 
-3. **Supervisor Execution Trace (`SupervisorTrace.tsx`)**:
+4. **Supervisor Execution Trace (`SupervisorTrace.tsx`)**:
    - **Real-Time Guardrail Pill**: Clearly indicates whether the prompt passed safety and travel-domain validation or was blocked by the input guardrail.
    - **Structured Trip Constraint Badges**: Displays extracted parameters parsed by the supervisor: Destination, Origin, Duration, Budget, Travel Style, and Special Preferences.
    - **Specialist Agent Indicators**: Color-coded badges with dynamic icons for `flight_agent` (AviationStack), `hotel_agent` (Tavily), `weather_agent` (OpenWeather), `budget_agent`, and `itinerary_agent`.
    - **Telemetry & Trace Link**: Displays total LLM calls executed during the workflow and includes a direct **LangSmith Trace** badge linking to the exact execution trace run tree.
 
-4. **Human-in-the-Loop Approval Gate (`HitlReviewCard.tsx`)**:
+5. **Human-in-the-Loop Approval Gate (`HitlReviewCard.tsx`)**:
    - Visual alert indicating that the agent network has drafted an itinerary and is paused waiting for traveler review.
    - Interactive revision textarea allowing travelers to request changes (e.g., *"Find a cheaper hotel in Shinjuku"*, *"Swap Day 3 for a museum visit"*).
    - Dual actions: **Approve & Polish Plan** (which triggers a celebratory `canvas-confetti` burst and finalizes the plan) or **Request Revisions** (which resumes the workflow with feedback).
 
-5. **Integrated Itinerary Viewer (`ItineraryViewer.tsx`)**:
+6. **Integrated Itinerary Viewer (`ItineraryViewer.tsx`)**:
    - **GitHub-Flavored Markdown (GFM)**: Renders headers, daily schedules, tables, bulleted lists, and cost breakdowns with responsive typography.
    - **Tabbed Specialist Data View**: Switch between the unified **Integrated Itinerary** and raw domain intelligence tabs displaying flight feasibility from AviationStack, accommodations from Tavily, meteorological data from OpenWeather, and financial analysis from the Budget Analyst.
    - **Document Utilities**: One-click clipboard copy with status feedback and native browser Print / PDF export styling.
    - **One-Click Ragas Evaluation Scorecard**: Embedded directly in the header. Clicking **Ragas Score** invokes `POST /api/evaluate` to score the generated plan across the 4 Ragas metrics, rendering an inline quality report with percentage progress bars and a direct link to the LangSmith evaluation trace.
 
-6. **MCP Tools & Ragas Evaluation Explorer (`ToolsModal.tsx`)**:
+7. **MCP Tools & Ragas Evaluation Explorer (`ToolsModal.tsx`)**:
    - Full-featured testbench modal with dedicated tabs:
      - **Weather MCP**: Direct city meteorological lookup via OpenWeather.
      - **Extract Destination**: NLP extraction of target destinations from unstructured text.
@@ -391,22 +409,33 @@ Built with **Next.js 16** (App Router & Turbopack), **React 19**, **Tailwind CSS
      - **Server Status**: Connectivity and live tool verification across all configured MCP servers.
      - **Ragas Evaluation**: Switch between running the standard multi-case benchmark suite (1, 2, or 3 scenarios) or evaluating custom query/plan pairs with visual score breakdown cards.
 
-7. **Browser Extension Noise Protection (`layout.tsx` & `ThemeProvider.tsx`)**:
+8. **Browser Extension Noise Protection (`layout.tsx` & `ThemeProvider.tsx`)**:
    - Includes a pre-hydration header guard and React lifecycle listener that intercepts third-party wallet/browser-extension unhandled rejections and console warnings (e.g., MetaMask `inpage.js` session errors) so Next.js dev logs and error overlays stay clean.
 
 ---
 
 ### Backend & Agentic Core Flow
 
-Built strictly as a REST API service with **FastAPI 0.136**, **LangGraph 1.2.2**, **Python 3.10+ / 3.12**, and **Ragas 0.4.3** (all legacy Jinja2/HTML template serving removed; the Next.js app handles 100% of the UI while `GET /` returns clean API metadata):
+Built strictly as a REST API service with **FastAPI 0.136**, **LangGraph 1.2.2**, **Python 3.10+ / 3.12**, **PyJWT 2.15.1**, and **Ragas 0.4.3** (all legacy Jinja2/HTML template serving removed; the Next.js app handles 100% of the UI while `GET /` returns clean API metadata):
 
-1. **Input Guardrail & Dynamic Supervisor Routing**:
+1. **Router-Level Sliding-Window Rate Limiting (`backend/services/rate_limiter.py`)**:
+   - Every router attaches an in-memory per-client-IP (`X-Forwarded-For` / `request.client.host`) 60-second `SlidingWindowRateLimiter` dependency that emits `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`, and `Retry-After` response headers (exposed via CORS) and rejects bursts with HTTP `429 Too Many Requests`:
+   - **Authentication Routes (`auth_rate_limiter`)**: **5 requests/minute** (`AUTH_RATE_LIMIT_PER_MIN=5`) on `POST /api/auth/signup`, `POST /api/auth/login`, and `GET /api/auth/me`.
+   - **Application & Diagnostic Routes (`api_rate_limiter`)**: **100 requests/minute** (`API_RATE_LIMIT_PER_MIN=100`) across `/api/travel*`, `/api/tools*`, `/api/evaluate*`, `/health`, `/api/info`, and `/`.
+
+2. **JWT Authentication & Protected API Access (`backend/services/auth_service.py` & `backend/routers/auth.py`)**:
+   - Issues HS256 JWT access tokens via `PyJWT==2.15.1` (`create_access_token`) with configurable expiration (`JWT_ACCESS_TOKEN_EXPIRE_MINUTES`, default `1440` minutes / 24h).
+   - Secures credentials with 16-byte randomly salted `hashlib.scrypt` (`n=16384, r=8, p=1, dklen=32`) and constant-time comparison (`hmac.compare_digest`).
+   - Persists user accounts in the PostgreSQL `users` table when `DATABASE_URL` connects, with automatic fallback to `backend/.users_store.json` if Postgres is omitted or unreachable.
+   - Enforces `Depends(get_current_user)` (`HTTPBearer`) across all `/api/travel*`, `/api/tools*`, and `/api/evaluate*` endpoints so unauthenticated callers are blocked with `401 Unauthorized` while `GET /`, `GET /health`, `GET /api/info`, `POST /api/auth/signup`, and `POST /api/auth/login` remain reachable.
+
+3. **Input Guardrail & Dynamic Supervisor Routing**:
    - The user query first enters `supervisor_node` powered by Groq (`GROQ_MODEL`, defaulting to `openai/gpt-oss-120b`).
    - Evaluates the query against safety criteria (guardrail against prompt injection, malicious instructions, or off-topic non-travel domains).
    - If blocked, execution routes to `guardrail_blocked_node`, returning a safe polite rejection and stopping further tool or LLM execution.
    - If allowed, extracts structured constraints (`TripConstraints`) and selects which specialist agent nodes must fire.
 
-2. **8,000 TPM Context Guardrail & Resilience (`backend/services/llm_service.py`)**:
+4. **8,000 TPM Context Guardrail & Resilience (`backend/services/llm_service.py`)**:
    - **Pre-Flight Token Budgeting (`apply_tpm_context_guardrail`)**: Uses offline `tiktoken` (`cl100k_base`) encoding (with conservative character-ratio fallback) to measure prompt tokens + `max_tokens` against `GROQ_TPM_LIMIT` (default `8000` on Groq's on-demand tier) before sending any request.
    - **Context-Preserving Trimming**:
      - If multi-turn conversation history exceeds the budget, oldest intermediate turns are dropped first (FIFO sliding window) while keeping `SystemMessage`s and the latest user request intact.
@@ -414,32 +443,32 @@ Built strictly as a REST API service with **FastAPI 0.136**, **LangGraph 1.2.2**
    - **`GuardedChatGroq` Sync & Async Guard**: Subclasses `ChatGroq` overriding both `_generate` and `_agenerate`, passes `reasoning_effort="low"` on `openai/gpt-oss-*` models to avoid excess reasoning-token burn, retries with tighter compaction on HTTP `413`, and automatically falls back across `GROQ_FALLBACK_MODELS` (`llama-3.3-70b-versatile`, `llama-3.1-8b-instant`) on `413` or `429` TPM limits.
    - **MCP Output Compaction**: [`format_tavily_hotels`](file:///home/summit/Music/LangGraph_Multi_Agent_MCP_Guardrail_HITL_Travel_System/backend/services/llm_service.py) strips massive HTML/JSON `raw_content` payloads into concise hotel bullets (`<= 2,000` chars), and specialist agents bound digests with `preserve_tail=True`.
 
-3. **Model Context Protocol (MCP) Multi-Server Client**:
+5. **Model Context Protocol (MCP) Multi-Server Client**:
    - Managed via `langchain-mcp-adapters` in `backend/services/mcp_service.py`.
    - **AviationStack MCP**: Subprocess execution via `uvx aviationstack-mcp` using `stdio` for airport listings, airline routes, and flight data.
    - **Tavily MCP**: HTTP streaming connection via `streamable_http` to `https://mcp.tavily.com/mcp` for accommodation recommendations and neighborhood intelligence.
    - **OpenWeather MCP**: Python subprocess running `openweather-mcp` via `stdio` for real-time temperature, conditions, and 5-day forecasts.
 
-4. **Specialist Agents**:
+6. **Specialist Agents**:
    - **Flight Agent**: Queries AviationStack tools to assess routing feasibility, nearby hubs, and carrier options.
    - **Hotel Agent**: Queries Tavily MCP and formats compact accommodation highlights via `format_tavily_hotels`.
    - **Weather Agent**: Extracts the target destination and queries OpenWeather MCP for current conditions and forecasts.
    - **Budget Analyst**: Analyzes lodging, transit, food, and activity costs against the user's budget ceiling.
    - **Itinerary Agent**: Aggregates all specialist findings into a cohesive, structured draft travel itinerary.
 
-5. **Human-in-the-Loop Interrupt & Checkpointing**:
+7. **Human-in-the-Loop Interrupt & Checkpointing**:
    - LangGraph's `interrupt({"approval_request": ...})` suspends workflow execution right after the draft itinerary is generated.
    - State values are persisted to PostgreSQL (`PostgresSaver`) when `DATABASE_URL` is configured, or in-memory (`MemorySaver`) fallback.
    - When the user submits approval or revision feedback via `POST /api/travel/approve`, the checkpointer resumes graph execution using `Command(resume={"approved": ..., "feedback": ...})`.
    - **Final Polishing Agent**: Incorporates the user's revision notes or final polish instructions to synthesize a finalized itinerary.
 
-6. **Ragas Quantitative Evaluation Engine**:
+8. **Ragas Quantitative Evaluation Engine**:
    - Implemented in `backend/services/ragas_service.py` using `ragas==0.4.3`.
    - Four specialized metrics: `faithfulness`, `constraint_adherence`, `itinerary_feasibility`, and `agent_goal_accuracy`.
    - Executes sequentially with rate-limit retries (`RunConfig(max_workers=1, max_retries=3, max_wait=60)`) and routes evaluator calls through `LangchainLLMWrapper(GuardedChatGroq(...))` so every prompt honors the `8,000` TPM guardrail and streams automatically to LangSmith.
    - Surfaces evaluation via REST endpoints (`/api/evaluate`, `/api/evaluate/benchmark`, `/api/evaluate/metrics`) and CLI (`backend/evaluate_system.py`).
 
-7. **Concurrency & Python 3.12+ Async Compatibility**:
+9. **Concurrency & Python 3.12+ Async Compatibility**:
    - Includes `nest_asyncio.apply()` and a custom `_safe_asyncio_run` wrapper to resolve Python 3.12+ `loop_factory` conflicts between FastAPI, Uvicorn, and synchronous LangGraph nodes invoking asynchronous MCP client tools.
 
 ---
@@ -456,22 +485,26 @@ LangGraph_Multi_Agent_MCP_Guardrail_HITL_Travel_System/
 ├── backend/                           # FastAPI REST backend service
 │   ├── Dockerfile                     # Backend container image definition (Python 3.12 + uv/uvx)
 │   ├── .dockerignore                  # Backend Docker ignore rules
-│   ├── main.py                        # FastAPI API entry point, CORS, Swagger & router registration
+│   ├── main.py                        # FastAPI API entry point, CORS (rate-limit headers), Swagger & routers
 │   ├── evaluate_system.py             # CLI runner for Ragas multi-agent benchmark & evaluation
-│   ├── config.py                      # Centralized config, Groq model/TPM limits, DB & LangSmith settings
-│   ├── requirements.txt               # Backend Python dependencies (LangGraph, FastAPI, Ragas, MCP)
+│   ├── config.py                      # Centralized config, JWT, rate-limit, Groq TPM, DB & LangSmith settings
+│   ├── requirements.txt               # Backend Python dependencies (LangGraph, FastAPI, PyJWT, Ragas, MCP)
 │   ├── .env.example                   # Backend environment template
 │   ├── routers/                       # Modular FastAPI API routers
-│   │   ├── health.py                  # Health check & system architecture endpoints
-│   │   ├── tools.py                   # Direct MCP & specialist tool endpoints
-│   │   ├── travel.py                  # Travel planning, approval, and state endpoints
-│   │   └── evaluation.py              # Ragas quantitative evaluation & benchmark endpoints
+│   │   ├── auth.py                    # Signup, login & /me endpoints (5 req/min sliding window)
+│   │   ├── health.py                  # Health check & system architecture endpoints (100 req/min)
+│   │   ├── tools.py                   # Protected MCP & specialist tool endpoints (JWT • 100 req/min)
+│   │   ├── travel.py                  # Protected planning, HITL approval & state endpoints (JWT • 100 req/min)
+│   │   └── evaluation.py              # Protected Ragas evaluation & benchmark endpoints (JWT • 100 req/min)
 │   ├── schemas/                       # Pydantic v2 data models & validation
+│   │   ├── auth.py                    # Signup, login, public user & JWT token response schemas
 │   │   ├── common.py                  # Health, system info, and error schemas
 │   │   ├── tools.py                   # Schemas for weather, destination, hotels, flights
 │   │   ├── travel.py                  # Schemas for travel requests, responses, constraints
 │   │   └── evaluation.py              # Schemas for Ragas metrics, single plan eval & benchmarks
-│   └── services/                      # Agent graph, guardrails, LLM & tool implementations
+│   └── services/                      # Agent graph, auth, rate-limit, guardrails & tool services
+│       ├── auth_service.py            # scrypt password hashing, PyJWT tokens & Postgres/JSON user store
+│       ├── rate_limiter.py            # Sliding-window IP rate limiter (5 req/min auth, 100 req/min API)
 │       ├── llm_service.py             # GuardedChatGroq, 8k TPM tiktoken guardrail, MCP compaction & fallback
 │       ├── graph.py                   # LangGraph StateGraph, nodes, edges & checkpointer
 │       ├── mcp_service.py             # MultiServerMCPClient & MCP tool bindings
@@ -490,21 +523,22 @@ LangGraph_Multi_Agent_MCP_Guardrail_HITL_Travel_System/
         ├── app/                       # Next.js App Router
         │   ├── globals.css            # Custom CSS utilities & glassmorphism styles
         │   ├── layout.tsx             # Root layout with ThemeProvider & browser-extension error guard
-        │   └── page.tsx               # Main single-page interactive travel workspace
+        │   └── page.tsx               # Auth-gated travel workspace (renders AuthGate until signed in)
         ├── components/                # React UI components
+        │   ├── AuthGate.tsx           # JWT Sign In / Create Account form blocking unauthenticated use
         │   ├── Footer.tsx             # Footer with system status & metadata
         │   ├── HeroSection.tsx        # Hero banner with starter query chips
         │   ├── HitlReviewCard.tsx     # Human-in-the-Loop review card with confetti
         │   ├── ItineraryViewer.tsx    # GFM Markdown renderer with tabs, export & Ragas score card
-        │   ├── Navbar.tsx             # Navigation header with MCP Explorer & ThemeToggle
+        │   ├── Navbar.tsx             # Header with live status, user badge, logout & gated MCP trigger
         │   ├── PlannerInput.tsx       # Prompt textarea with suggestion pills
         │   ├── SupervisorTrace.tsx    # Visual agent graph trace, constraint pills & LangSmith badge
         │   ├── ThemeProvider.tsx      # next-themes context provider & extension error guard
         │   ├── ThemeToggle.tsx        # Dark/Light/System theme switch button
         │   └── ToolsModal.tsx         # MCP tools & Ragas benchmark testing modal
         └── lib/                       # Frontend utilities
-            ├── api.ts                 # Typed fetch client connecting to FastAPI
-            └── types.ts               # Shared TypeScript interfaces
+            ├── api.ts                 # Fetch client with Bearer JWT injection, /auth/* calls & 401/429 handling
+            └── types.ts               # Shared TypeScript interfaces (travel, auth, evaluation & rate limits)
 ```
 
 ---
@@ -657,8 +691,15 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 | `GROQ_MODEL` | No | `openai/gpt-oss-120b` | Primary Groq model used across the multi-agent pipeline and Ragas evaluators. |
 | `GROQ_FALLBACK_MODELS` | No | `llama-3.3-70b-versatile,llama-3.1-8b-instant` | Comma-separated fallback Groq models automatically used if the primary hits `413` or `429` TPM limits. |
 | `GROQ_TPM_LIMIT` | No | `8000` | Single-prompt TPM guardrail threshold (enforces head+tail context trimming via `tiktoken` before hitting Groq). |
-| `DATABASE_URL` | No | `None` | PostgreSQL connection URL (e.g., `postgresql://user:pass@host:5432/db`). Uses in-memory `MemorySaver` if omitted. |
+| `DATABASE_URL` | No | `None` (`.env` sets `localhost:5434`) | PostgreSQL connection URL (host `.env`: `postgresql://postgres:postgres@localhost:5434/Travel_Agent?sslmode=disable`; Docker Compose overrides host to `postgres:5432`). Falls back to `MemorySaver` + `backend/.users_store.json` if omitted or unreachable. |
+| `POSTGRES_USER` | No | `postgres` | PostgreSQL superuser used by the `postgres` Docker Compose service. |
+| `POSTGRES_PASSWORD` | No | `postgres` | PostgreSQL password used by the `postgres` Docker Compose service. |
+| `POSTGRES_DB` | No | `Travel_Agent` | PostgreSQL database name created automatically on container initialization. |
 | `POSTGRES_PORT` | No | `5434` | Host-side published PostgreSQL port for Docker Compose (`localhost:5434` → container `5432`). |
+| `JWT_SECRET_KEY` | Recommended | Dev fallback string | Secret key used to sign HS256 JWT access tokens. Always override with a strong random secret in production. |
+| `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` | No | `1440` | JWT access token lifetime in minutes (`1440` = 24 hours). |
+| `AUTH_RATE_LIMIT_PER_MIN` | No | `5` | Per-IP sliding-window limit (req/min) enforced by `auth_rate_limiter` on `/api/auth/*`. |
+| `API_RATE_LIMIT_PER_MIN` | No | `100` | Per-IP sliding-window limit (req/min) enforced by `api_rate_limiter` on all other API & health routes. |
 | `TAVILY_API_KEY` | Recommended | `None` | Tavily API Key for live hotel search and neighborhood intelligence via Tavily MCP. |
 | `AVIATION_STACK_API_KEY` | Recommended | `None` | AviationStack API Key for flight, airline, and airport data via AviationStack MCP. |
 | `OPENWEATHER_API_KEY` | Recommended | `None` | OpenWeather API Key for live weather conditions and 5-day forecasts. |
@@ -677,7 +718,65 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ## API Reference
 
+All endpoints emit sliding-window rate-limit headers (`X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`) and return `HTTP 429` with `Retry-After` when exceeded. Protected routes require `Authorization: Bearer <access_token>`.
+
+### Authentication Endpoints
+
+> Public signup/login endpoints (`/api/auth/me` requires Bearer JWT) • Rate limit: **5 req/min per IP** (`AUTH_RATE_LIMIT_PER_MIN=5`)
+
+#### 1. Register New Account
+`POST /api/auth/signup`
+
+Creates a new traveler account (hashes password with salted `scrypt`, stores user in PostgreSQL `users` table or `backend/.users_store.json` fallback) and returns a signed HS256 JWT token (`201 Created`). Returns `409 Conflict` if the email already exists.
+
+**Request Payload:**
+```json
+{
+  "name": "Alex Rivera",
+  "email": "alex@example.com",
+  "password": "SecurePass123!"
+}
+```
+
+**Response Payload (`201 Created`):**
+```json
+{
+  "success": true,
+  "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "token_type": "bearer",
+  "expires_in": 86400,
+  "user": {
+    "id": "usr_4a8f9c1b2e3d4f5a",
+    "name": "Alex Rivera",
+    "email": "alex@example.com",
+    "created_at": "2026-11-11T10:30:00Z"
+  }
+}
+```
+
+#### 2. Sign In
+`POST /api/auth/login`
+
+Authenticates an existing traveler account and returns a JWT bearer token (`200 OK`, or `401 Unauthorized` on invalid credentials).
+
+**Request Payload:**
+```json
+{
+  "email": "alex@example.com",
+  "password": "SecurePass123!"
+}
+```
+
+#### 3. Get Current Authenticated User
+`GET /api/auth/me`
+
+Validates the `Authorization: Bearer <token>` header and returns the `UserPublic` profile (`id`, `name`, `email`, `created_at`).
+
+---
+
 ### Travel Planner Endpoints
+
+> Requires `Authorization: Bearer <token>` (`401 Unauthorized` without valid JWT) • Rate limit: **100 req/min per IP** (`API_RATE_LIMIT_PER_MIN=100`)
 
 #### 1. Generate Travel Plan Draft
 `POST /api/travel`
@@ -756,6 +855,8 @@ Retrieves the raw checkpoint values and execution status from the LangGraph chec
 ---
 
 ### Ragas Evaluation Endpoints
+
+> Requires `Authorization: Bearer <token>` • Rate limit: **100 req/min per IP**
 
 #### 1. Evaluate Travel Plan or Checkpoint
 `POST /api/evaluate`
@@ -879,6 +980,8 @@ Returns metadata, target thresholds, and definitions for all active Ragas evalua
 
 ### MCP & Specialist Tool Endpoints
 
+> Requires `Authorization: Bearer <token>` • Rate limit: **50 req/min per IP**
+
 | Method | Path | Description | Example Payload |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/api/tools/weather` | Queries live weather and 5-day forecast via OpenWeather MCP. | `{"city": "Kyoto"}` |
@@ -890,6 +993,8 @@ Returns metadata, target thresholds, and definitions for all active Ragas evalua
 ---
 
 ### Health & System Endpoints
+
+> Public endpoints (no JWT required) • Rate limit: **50 req/min per IP**
 
 - `GET /`: Root JSON endpoint returning API name, version, running status, and links to `/docs`, `/redoc`, and `/health`.
 - `GET /health`: Returns service health, timestamp, active features, and configuration status for all external APIs.
@@ -913,8 +1018,11 @@ sequenceDiagram
     participant HITL as LangGraph Checkpointer
     participant Final as Final Polishing Agent
 
-    User->>UI: Enters travel prompt
-    UI->>API: POST /api/travel {message, thread_id}
+    User->>UI: Signs up or signs in via AuthGate
+    UI->>API: POST /api/auth/signup or /login (5 req/min)
+    API-->>UI: Signed HS256 JWT access_token
+    User->>UI: Enters travel prompt (Authorized: Bearer JWT)
+    UI->>API: POST /api/travel {message, thread_id} (100 req/min)
     API->>Sup: Evaluate input guardrail & extract constraints
     alt Request Violates Guardrail (Off-Topic or Unsafe)
         Sup-->>API: Guardrail blocked response
@@ -1025,18 +1133,5 @@ POSTGRES_PORT=5434
 ### 7. Groq `413 Request too large` or `429 rate_limit_exceeded` (8,000 TPM Limit)
 Free-tier Groq `on_demand` models (such as `openai/gpt-oss-120b`) enforce an **8,000 TPM** cap. `backend/services/llm_service.py` enforces a pre-flight `tiktoken` guardrail that trims middle context while retaining instructions (`apply_tpm_context_guardrail`) and falls back through `GROQ_FALLBACK_MODELS` (`llama-3.3-70b-versatile,llama-3.1-8b-instant`). If you upgrade to a Dev Tier or use a higher-TPM model, adjust `GROQ_TPM_LIMIT` and `GROQ_MODEL` in `.env`.
 
----
-
-## License
-
-This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.
-
-
-### 6. Docker Compose error: `ports are not available ... 0.0.0.0:5432: bind: address already in use`
-If a local PostgreSQL service or another container is already bound to port `5432` on your host, `docker-compose.yml` defaults the published host port to `5434` via `POSTGRES_PORT` while keeping internal Docker container communication on `postgres:5432`. You can customize the host port anytime in `.env`:
-```env
-POSTGRES_PORT=5434
-```
-
-### 7. Groq `413 Request too large` or `429 rate_limit_exceeded` (8,000 TPM Limit)
-Free-tier Groq `on_demand` models (such as `openai/gpt-oss-120b`) enforce an **8,000 TPM** cap. `backend/services/llm_service.py` enforces a pre-flight `tiktoken` guardrail that trims middle context while retaining instructions (`apply_tpm_context_guardrail`) and falls back through `GROQ_FALLBACK_MODELS` (`llama-3.3-70b-versatile,llama-3.1-8b-instant`). If you upgrade to a Dev Tier or use a higher-TPM model, adjust `GROQ_TPM_LIMIT` and `GROQ_MODEL` in `.env`.
+### 8. `401 Unauthorized` or `429 Too Many Requests` Rate Limit Errors
+All planning, HITL approval, MCP tool, and Ragas evaluation routes require a valid Bearer JWT (`Authorization: Bearer <token>`); sign in through the UI (`AuthGate`) or obtain a token via `POST /api/auth/login`. The frontend clears expired sessions automatically on `401`. If you exceed **`5 req/min`** on `/api/auth/*` or **`100 req/min`** on other API routes, the backend returns HTTP `429` with `Retry-After` and `X-RateLimit-*` headers; wait briefly before retrying (or configure `AUTH_RATE_LIMIT_PER_MIN` / `API_RATE_LIMIT_PER_MIN` in `.env`).
